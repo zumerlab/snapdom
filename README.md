@@ -526,12 +526,9 @@ Projects using SnapDOM include:
 - [Hugging Face Chat UI](https://github.com/huggingface/chat-ui): HuggingChat interface with artifact preview captures
 - [Sealos](https://github.com/labring/sealos): AI-native cloud operating system
 - [Tencent tmagic-editor](https://github.com/Tencent/tmagic-editor): low-code page editor
-- [Playroom](https://github.com/seek-oss/playroom): JSX design tool by SEEK
 - [GPT-Vis](https://github.com/antvis/GPT-Vis): AI-friendly data viz by Ant Group's AntV
 - [Rabby Wallet](https://github.com/RabbyHub/Rabby): browser wallet for EVM chains
-- [uMap](https://github.com/umap-project/umap): OpenStreetMap map builder
 - [ListenBrainz](https://github.com/metabrainz/listenbrainz-server): music tracker by MetaBrainz
-- [Mind Elixir](https://github.com/SSShooter/mind-elixir-core): mind-map core; recommends SnapDOM for image export
 - [Kong UI Components](https://github.com/Kong/public-ui-components): Kong's dashboard renderer exports PDFs with SnapDOM
 - [SnapDiff](https://zumerlab.com/snapdiff/): in-browser visual regression testing *(by Zumerlab)*
 
