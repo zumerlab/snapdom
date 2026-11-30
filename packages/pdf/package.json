@@ -4,6 +4,8 @@
   "description": "PDF export for SnapDOM: searchable, paginated documents with selectable text, links and optional form fields",
   "type": "module",
   "scripts": {
+    "build": "node ../../scripts/build-plugin-dist.mjs pdf",
+    "prepack": "node ../../scripts/build-plugin-dist.mjs pdf",
     "bump:dry": "npx @zumerbox/bump -d",
     "bump": "npx @zumerbox/bump && npx @zumerbox/changelog",
     "release": "git add package.json CHANGELOG.md ../../package-lock.json && git commit -m \"Bumped pdf version\" && git push"
@@ -16,6 +18,7 @@
     "index.js",
     "index.d.ts",
     "src/",
+    "dist/",
     "README.md",
     "CHANGELOG.md"
   ],

@@ -26,6 +26,13 @@ Without a bundler, map both packages in an import map and serve the whole `@zume
 </script>
 ```
 
+A page whose Content Security Policy is `script-src 'self'` blocks that inline import map. For it the package ships one file, `dist/snapdom-pdf.mjs`, that imports SnapDOM as `./snapdom.mjs`. Copy it next to `dist/snapdom.mjs` from `@zumer/snapdom` and import both from that folder:
+
+```js
+import { snapdom } from '/vendor/snapdom.mjs'
+import { pdf } from '/vendor/snapdom-pdf.mjs'
+```
+
 ## Quick start
 
 ```js

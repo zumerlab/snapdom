@@ -27,6 +27,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, cpSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { build } from 'esbuild'
+import { CORE_SIBLING } from './build-plugin-dist.mjs'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
@@ -52,9 +54,9 @@ const sources = (dir, sub) => readdirSync(join(ROOT, 'packages', dir, sub), { re
   .filter((p) => p.endsWith('.js')).map((p) => `package/${sub}/${p}`)
 const PACKAGES = {
   plugins: ['package/capture-frames.js', 'package/privacy-policy.js', 'package/redact-clone.js'],
-  pdf: ['package/src/mega/README.md', ...sources('pdf', 'src')],
+  pdf: ['package/src/mega/README.md', 'package/dist/snapdom-pdf.mjs', ...sources('pdf', 'src')],
   vector: ['package/CONTRACT.md', 'package/index.js'],
-  stream: sources('stream', 'src'),
+  stream: ['package/dist/snapdom-stream.mjs', ...sources('stream', 'src')],
 }
 let failures = 0
 
@@ -103,7 +105,7 @@ try {
   cpSync(join(work, 'package'), join(consumer, 'node_modules', '@zumer', 'snapdom'), { recursive: true })
   // The official plugins ship as four packages. Source aliases in vitest/tsconfig cannot prove
   // that their published entrypoints resolve against the packed v3 core, so each is packed too.
-  const packed = Object.entries(PACKAGES).map(([dir, shipped]) => {
+  const packed = await Promise.all(Object.entries(PACKAGES).map(async ([dir, shipped]) => {
     const packDir = join(work, dir)
     mkdirSync(packDir)
     const out = run('npm', ['pack', '--pack-destination', packDir, '--silent'], { cwd: join(ROOT, 'packages', dir) })
@@ -124,8 +126,20 @@ try {
     if (missing.length) fail(`MISSING from ${pkg.name} tarball: ${missing.join(', ')}`)
     if (extra.length) fail(`EXTRA files in ${pkg.name} tarball: ${extra.join(', ')}`)
     if (!missing.length && !extra.length) pass(`${pkg.name}@${pkg.version}: ${listed.length} files, exactly the exports, declarations and listed sources`)
+    // The file a page without a bundler or an import map loads (scripts/build-plugin-dist.mjs):
+    // a bare specifier left in it does not resolve in a browser.
+    const standalone = `dist/snapdom-${dir}.mjs`
+    if (shipped.includes('package/' + standalone) && !missing.length) {
+      const imports = []
+      await build({
+        entryPoints: [join(packDir, 'package', standalone)], bundle: true, write: false, logLevel: 'silent',
+        plugins: [{ name: 'imports', setup: (b) => b.onResolve({ filter: /.*/ }, (a) => a.kind === 'entry-point' ? null : (imports.push(a.path), { path: a.path, external: true })) }],
+      })
+      if (imports.join() === CORE_SIBLING) pass(`${pkg.name}: ${standalone} imports ${CORE_SIBLING} and nothing else`)
+      else fail(`${pkg.name}: ${standalone} imports ${imports.join(', ') || 'nothing'}, expected only ${CORE_SIBLING}`)
+    }
     return { tgz, pkg, entries }
-  })
+  }))
   // Install the actual tarballs offline: this also catches incompatible peer dependencies.
   writeFileSync(join(consumer, 'package.json'), JSON.stringify({ name: 'consumer', version: '1.0.0', type: 'module', private: true }))
   run('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', tgz, ...packed.map((p) => p.tgz)], { cwd: consumer })

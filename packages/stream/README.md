@@ -14,6 +14,16 @@ npm install @zumer/snapdom@latest @zumer/snapdom-stream@latest
 Needs SnapDOM 3.4.0 or newer within 3.x (see Limits). Up to SnapDOM plugins 4.x the same code
 shipped as `@zumer/snapdom-plugins/stream`; only the import changes.
 
+Without a bundler or an import map (an inline import map is blocked by a Content Security
+Policy of `script-src 'self'`), the package ships one file, `dist/snapdom-stream.mjs`, that
+imports SnapDOM as `./snapdom.mjs`. Copy it next to `dist/snapdom.mjs` from `@zumer/snapdom`
+and import both from that folder:
+
+```js
+import { snapdom } from '/vendor/snapdom.mjs';
+import { stream } from '/vendor/snapdom-stream.mjs';
+```
+
 ```js
 import { stream } from '@zumer/snapdom-stream';
 

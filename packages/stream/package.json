@@ -4,6 +4,8 @@
   "description": "A live element as a canvas that repaints only what changed: WebGL textures, video overlays and recordings for SnapDOM",
   "type": "module",
   "scripts": {
+    "build": "node ../../scripts/build-plugin-dist.mjs stream",
+    "prepack": "node ../../scripts/build-plugin-dist.mjs stream",
     "bump:dry": "npx @zumerbox/bump -d",
     "bump": "npx @zumerbox/bump && npx @zumerbox/changelog",
     "release": "git add package.json CHANGELOG.md ../../package-lock.json && git commit -m \"Bumped stream version\" && git push"
@@ -16,6 +18,7 @@
     "index.js",
     "index.d.ts",
     "src/",
+    "dist/",
     "README.md",
     "CHANGELOG.md"
   ],
