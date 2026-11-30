@@ -1,5 +1,13 @@
 # PDF changes
 
+## 1.1.0
+
+> 30 November 2026
+
+**Features**
+
+- **pdf,stream:** ship one built file for pages with no bundler and no import map [`547f955`](https://github.com/zumerlab/snapdom/commit/547f955f4be80650793a42a5b8365f313fc72916)
+
 ## 1.0.2
 
 > 24 November 2026
