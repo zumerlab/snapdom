@@ -3,6 +3,7 @@
 // only: the values read, the style keys and the base reset must be those of the full read,
 // which read every enumerated prop of a fresh `all: initial` probe.
 import { describe, it, expect, afterEach } from 'vitest'
+import { snapdom } from '../src/index.js'
 import { cache } from '../src/core/cache.js'
 import { ALWAYS_PROPS } from '../src/modules/styleScan.js'
 import { generateDedupedBaseCSS, getDefaultStyleForTag, getStyleKey, shouldIgnoreProp } from '../src/utils/css.js'
@@ -57,7 +58,37 @@ describe('partial tag defaults', () => {
     getDefaultStyleForTag('section', new Set(['display', 'row-gap', 'scroll-margin-top']))
     getDefaultStyleForTag('section')
     const sandbox = document.getElementById('snapdom-sandbox')
-    expect(sandbox && sandbox.children.length).toBe(0)
+    expect(sandbox && sandbox.shadowRoot.childNodes.length + sandbox.childNodes.length).toBe(0)
+  })
+
+  it('mounts no probe in the page during a capture, and removes the sandbox after (#573)', async () => {
+    // A probe in the page dirtied its style, so the next read restyled the whole document once
+    // per tag: seconds on a page with `:has()` rules on html. Probes go in the sandbox's shadow root.
+    const root = document.createElement('div')
+    root.innerHTML = TAGS.filter((t) => t !== 'html' && t !== 'body').map((t) => `<${t}></${t}>`).join('')
+    document.body.appendChild(root)
+    const sandboxes = []
+    const probes = []
+    const record = (records) => {
+      for (const r of records) {
+        for (const n of r.addedNodes) {
+          if (n.id === 'snapdom-sandbox') sandboxes.push(n)
+          else if (r.target.id === 'snapdom-sandbox') probes.push(n.nodeName)
+        }
+      }
+    }
+    const observer = new MutationObserver(record)
+    observer.observe(document.documentElement, { childList: true, subtree: true })
+    try {
+      await snapdom(root, { embedFonts: false })
+    } finally {
+      record(observer.takeRecords())
+      observer.disconnect()
+      root.remove()
+    }
+    expect(probes).toEqual([])
+    expect(sandboxes.length).toBe(1)
+    expect(sandboxes[0].isConnected).toBe(false)
   })
 
   it('reads what a universe Set gained since the map was read for it', () => {
