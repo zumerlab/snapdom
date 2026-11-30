@@ -99,6 +99,17 @@ const BASE_NEED = [
   'font-variant-ligatures', 'font-optical-sizing', '-webkit-text-fill-color', 'text-wrap-mode',
 ]
 
+/**
+ * Where to mount a probe: the open shadow root of the hidden sandbox. A probe mounted in the page
+ * dirties the page's style, so the next style read restyles the whole document, once per distinct
+ * tag in a cold capture: seconds on a page whose restyle is costly, such as one with `:has()`
+ * rules on html or body (any change under the body then restyles everything) or a very large DOM.
+ * Page selectors do not see into a shadow tree, and restyling its content leaves the page alone.
+ * Page rules no longer reach a probe (an `!important` tag rule used to), so it reads only the UA
+ * sheet or initial values; inherited values still come from the host, as before. Only mounting
+ * and removing the sandbox, once per capture, touch the page.
+ * @returns {ShadowRoot}
+ */
 function sandboxHost() {
   // Duplicate ids are invalid but possible, and this public legacy id belongs to author DOM
   // unless private provenance says otherwise. Search every match so an author node appearing
@@ -118,7 +129,7 @@ function sandboxHost() {
     sandbox.style.overflow = 'hidden'
     document.body.appendChild(sandbox)
   }
-  return sandbox
+  return sandbox.shadowRoot ?? sandbox.attachShadow({ mode: 'open' })
 }
 
 /**
