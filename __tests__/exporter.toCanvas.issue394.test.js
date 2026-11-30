@@ -17,9 +17,7 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-// #394: on Safari, img.decode() resolves before nested <img> tags inside the
-// foreignObject are composited, producing blank raster exports. The fix appends
-// the image offscreen and waits two animation frames before drawImage.
+// On Safari, the outer SVG can decode before embedded images have painted.
 describe('toCanvas — #394 Safari compositing wait', () => {
   it('does NOT append the <img> on non-Safari (no speed cost)', async () => {
     vi.mocked(browser.isSafari).mockReturnValue(false)
@@ -48,5 +46,53 @@ describe('toCanvas — #394 Safari compositing wait', () => {
     // And it was removed before return (no DOM leak)
     expect(imgCountAfter).toBe(imgCountBefore)
     expect(canvas).toBeInstanceOf(HTMLCanvasElement)
+  })
+
+  it('repaints when a CSS background disappears but the first draw still has ink (#330)', async () => {
+    vi.mocked(browser.isSafari).mockReturnValue(true)
+    const width = 64, height = 48
+    const tile = document.createElement('canvas')
+    tile.width = tile.height = 1
+    const tileCtx = tile.getContext('2d')
+    tileCtx.fillStyle = '#0f0'
+    tileCtx.fillRect(0, 0, 1, 1)
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">` +
+      '<foreignObject width="100%" height="100%">' +
+      `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;height:${height}px;` +
+      `background:#f00 url('${tile.toDataURL()}') right / 50% 100% no-repeat"></div>` +
+      '</foreignObject></svg>'
+    const output = document.createElement('canvas')
+    const nativeDraw = CanvasRenderingContext2D.prototype.drawImage
+    let firstOutputDraw = true
+    let dropBackground = false
+    // Emulate one incomplete SVG raster at the first full-size draw. Keep the red half
+    // in both the real output and the following probe so an alpha-only check passes.
+    const draw = vi.spyOn(CanvasRenderingContext2D.prototype, 'drawImage').mockImplementation(function (image, ...args) {
+      if (image.tagName !== 'IMG' || image.naturalWidth !== width || image.naturalHeight !== height) {
+        return nativeDraw.call(this, image, ...args)
+      }
+      if (this.canvas === output && firstOutputDraw) {
+        firstOutputDraw = false
+        dropBackground = true
+        requestAnimationFrame(() => { dropBackground = false })
+      }
+      if (!dropBackground) return nativeDraw.call(this, image, ...args)
+      this.save()
+      const clip = new Path2D()
+      clip.rect(0, 0, width / 2, this.canvas.height)
+      this.clip(clip)
+      try { nativeDraw.call(this, image, ...args) } finally { this.restore() }
+    })
+    try {
+      const canvas = await toCanvas(`data:image/svg+xml,${encodeURIComponent(svg)}`, { canvas: output, dpr: 1 })
+      const ctx = canvas.getContext('2d')
+      expect([...ctx.getImageData(width / 4, height / 2, 1, 1).data]).toEqual([255, 0, 0, 255])
+      const [r, g, b, a] = ctx.getImageData(width * 3 / 4, height / 2, 1, 1).data
+      expect(g).toBeGreaterThan(245)
+      expect(r + b).toBeLessThan(8)
+      expect(a).toBe(255)
+    } finally {
+      draw.mockRestore()
+    }
   })
 })

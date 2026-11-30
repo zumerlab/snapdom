@@ -62,6 +62,10 @@ function clampSvgTextRasterSize(svg, options, env) {
 // tabs, and a capture must not hang there.
 const frame = () => new Promise(r => { requestAnimationFrame(r); setTimeout(r, 50) })
 
+// An rAF can follow the first probe almost immediately. Give an embedded image about two
+// frames to paint before treating a stable, opaque background as a complete SVG (#330).
+const EMBEDDED_IMAGE_SETTLE_MS = 32
+
 /**
  * The ink test for the Safari paint waits: strips of `img` drawn at the real draw's scale,
  * returning ink and a pixel signature. Keep that scale: a 16x16 probe left WebKit caching its
@@ -101,29 +105,28 @@ function inkProbe(img, kx, ky) {
  * appears, bounded; a blind two-frame wait cost ~33ms on every Safari export.
  * @param {HTMLImageElement} img
  * @param {boolean} verify - Svg has fonts/nested images (longer deadline, stable reads)
- * @param {(() => {ink: boolean, sig: number}) | null} probe - from inkProbe()
- * @returns {Promise<boolean>} whether ink was seen (false on deadline, or when unknowable)
+ * @param {() => {ink: boolean, sig: number}} probe - from inkProbe()
+ * @param {number} settleMs - minimum time after the first sample before treating the pixels as stable
+ * @returns {Promise<{ink: boolean, sig: number} | null>} latest ink sample, or null if none was seen at the deadline or pixels could not be read
  */
-async function waitForImgPaint(img, verify, probe) {
+async function waitForImgPaint(img, verify, probe, settleMs) {
   markInternalNode(img)
   img.style.cssText = 'position:fixed;left:-99999px;top:-99999px;pointer-events:none'
   document.body.appendChild(img)
   try {
-    if (!probe) {
-      await frame()
-      await frame()
-      return false
-    }
     // With nested images first ink is not enough: d449's iframe raster lands 12 ms into the
     // decode (Safari 27.0.1). Two equal reads cost +10 to 25 ms. Held by live parity (d449).
     const deadline = performance.now() + (verify ? 600 : 150)
     let last = null
+    let settleAt = 0
     for (;;) {
       let read
-      try { read = probe() } catch { return false }
-      if (read.ink && (!verify || read.sig === last)) return true
+      try { read = probe() } catch { return null }
+      const now = performance.now()
+      if (last === null) settleAt = now + settleMs
+      if (read.ink && (!verify || (read.sig === last && now >= settleAt))) return read
       last = read.sig
-      if (performance.now() > deadline) return read.ink
+      if (now > deadline) return read.ink ? read : null
       await frame()
     }
   } finally {
@@ -327,6 +330,7 @@ export async function toCanvas(url, options, env = {}) {
   let src = url
   let shadowNaturalOnly = false
   let needsPaintVerify = false
+  let paintSettleMs = 0
   // A crop is a viewBox rewrite; anything else would return the whole page silently.
   if (crop && !isSvgDataURL(url)) {
     throw new RangeError('[SnapDOM] Only SVG captures can be cropped.')
@@ -352,7 +356,9 @@ export async function toCanvas(url, options, env = {}) {
             shadowNaturalOnly = fixed.naturalOnly
             // WebKit paints embedded fonts and nested raster images late (#219770/#394);
             // only then is the verified-draw ladder worth waiting on.
-            needsPaintVerify = /@font-face|data:image\//i.test(svgText)
+            const hasEmbeddedImage = /data:image\//i.test(svgText)
+            needsPaintVerify = hasEmbeddedImage || /@font-face/i.test(svgText)
+            if (hasEmbeddedImage) paintSettleMs = EMBEDDED_IMAGE_SETTLE_MS
           }
           // Clamp the cropped header, not the full document's.
           if (oversized || crop) svgText = clampSvgTextRasterSize(svgText, options, env) // #425: keep within decode limits
@@ -490,10 +496,7 @@ export async function toCanvas(url, options, env = {}) {
     const drawW = naturalOnly ? natW : fine ? fine.w : outW * dpr
     const drawH = naturalOnly ? natH : fine ? fine.h : outH * dpr
     const probe = isSafari() && !srcCanvas ? inkProbe(img, drawW / Math.max(1, natW), drawH / Math.max(1, natH)) : null
-    let inkBefore = false
-    if (probe) {
-      inkBefore = await waitForImgPaint(img, needsPaintVerify, probe)
-    }
+    const before = probe ? await waitForImgPaint(img, needsPaintVerify, probe, paintSettleMs) : null
 
     const paint = () => {
       // Hand the canvas back untransformed: a leftover dpr scale moved callers' pixel draws.
@@ -546,21 +549,15 @@ export async function toCanvas(url, options, env = {}) {
     }
     paint()
 
-    if (probe && inkBefore && needsPaintVerify) {
-      // #394: WebKit decodes a large nested raster asynchronously at a level picked from the
-      // draw's scale, so the real draw can come out blank where the probe had ink. Only a probe
-      // AFTER the draw sees it; then wait and redraw at the same scale (real Safari 26.5.1:
-      // 100/100 identical). Pinned by the crop case in
-      // __tests__/visual.fidelity.crossengine.test.js, which must stay that sprite's first capture.
-      let ink = true
-      try { ink = probe().ink } catch { /* keep the draw */ }
-      if (!ink) {
+    if (probe && needsPaintVerify && before) {
+      // WebKit can drop an embedded raster during the real draw while text or a solid
+      // background still paints. Compare the same strips at the same scale, and allow the
+      // changed image to settle before repainting. https://github.com/zumerlab/snapdom/issues/330
+      let after
+      try { after = probe() } catch { /* keep the draw if pixels are unreadable */ }
+      if (after && (!after.ink || after.sig !== before.sig)) {
         /* c8 ignore start -- the WebKit paint race (#219770); the probe exists only on Safari */
-        const deadline = performance.now() + 600
-        do {
-          await frame()
-          try { ink = probe().ink } catch { break }
-        } while (!ink && performance.now() < deadline)
+        await waitForImgPaint(img, true, probe, paintSettleMs)
         canvas.width = canvas.width // eslint-disable-line no-self-assign -- resets the bitmap and the transform
         paint()
         /* c8 ignore stop */

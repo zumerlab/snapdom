@@ -168,6 +168,19 @@ describe('4 · an oversized background-size:auto layer is a crop, not a scale', 
     expect(px.at(0.2, 0.2).b).toBeLessThan(90)
     expect(px.at(0.8, 0.2).g).toBeGreaterThan(180)
   })
+
+  it('paints a localized background image on the first capture even when the base color has ink (#330)', async () => {
+    const src = await quadImage(512)
+    const el = mount(
+      `width:210px;height:96px;background-color:#f00;background-image:url(${src});` +
+      'background-repeat:no-repeat;background-size:80px 80px;background-position:120px 8px')
+    const px = await raster(el)
+    expect(px.at(0.2, 0.5)).toEqual({ r: 255, g: 0, b: 0, a: 255 })
+    const { r, g, b, a } = px.at(0.85, 0.29)
+    expect(g).toBeGreaterThan(245)
+    expect(r + b).toBeLessThan(8)
+    expect(a).toBe(255)
+  })
 })
 
 describe("5 · excludeMode:'remove' on a fixed-height box", () => {

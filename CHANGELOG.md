@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. 
 
+#### Unreleased
+
+**Fixes**
+
+- **export:** retry a Safari raster export when embedded image pixels disappear during the first draw. [`#330`](https://github.com/zumerlab/snapdom/issues/330)
+
 #### [v3.8.3](https://github.com/zumerlab/snapdom/compare/v3.8.2...v3.8.3)
 
 > 23 November 2026
