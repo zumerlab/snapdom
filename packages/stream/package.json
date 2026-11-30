@@ -1,6 +1,6 @@
 {
   "name": "@zumer/snapdom-stream",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A live element as a canvas that repaints only what changed: WebGL textures, video overlays and recordings for SnapDOM",
   "type": "module",
   "scripts": {
