@@ -10,6 +10,7 @@ import { getStyle } from '../utils'
 import { clipRect, createClipReads, filterReach, finishClipHusks, isOutsideClip, makeClipHusk } from '../core/clone.js'
 import { neutralizeRootMarginCollapse } from '../utils/capture.helpers.js'
 import { URL_PROPS } from './background.js'
+import { splitTopLevel } from './styleScan.js'
 
 /**
  * Pre-compose every backdrop-filter in the clone as a frost layer. Each target gets its own copy
@@ -66,6 +67,18 @@ export function emulateBackdropFilters(root, clone, nodeMap = new Map()) {
   }
 }
 
+/** What the background layer takes from the element besides its color and image. */
+const BG_PROPS = ['background-size', 'background-position', 'background-repeat', 'background-origin', 'background-clip']
+
+/** The element's border, which the background layer paints instead. border-image-source comes
+ *  from the clone's inline style when the clone inlined it as a data URL. */
+const BORDER_PROPS = [
+  'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
+  'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
+  'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
+  'border-image-source', 'border-image-slice', 'border-image-width', 'border-image-outset', 'border-image-repeat',
+]
+
 /** Elements whose children are not rendered, so a prepended layer cannot paint inside them. */
 const REPLACED_ELEMENTS = new Set([
   'IMG', 'INPUT', 'TEXTAREA', 'SELECT', 'CANVAS', 'VIDEO', 'AUDIO', 'IFRAME',
@@ -74,8 +87,8 @@ const REPLACED_ELEMENTS = new Set([
 
 /**
  * Mount the backdrop copy under the element as two layers: the filtered copy at z -2, the
- * element's own background at z -1, content on top. The copy is positioned so the element's
- * box lands on the same spot of the copy it occupies in the live page.
+ * element's own background, inset shadows and (layerBox) border at z -1, content on top. The copy is positioned
+ * so the element's box lands on the same spot of the copy it occupies in the live page.
  * @param {HTMLElement} cloneEl
  * @param {Element} orig - the live element, for its rect and computed background
  * @param {string} bf - the backdrop-filter value, applied as `filter` on the copy
@@ -104,19 +117,41 @@ function insertFrost(cloneEl, orig, bf, copy, rootRect) {
     copy.style.transformOrigin = 'top left'
   }
 
+  // The frost fills the padding box, under a transparent border as wide as the element's, with
+  // the corner radii the browser derives from the outer ones. Browsers apply the backdrop to the
+  // whole border box, so a translucent border shows no frost here, and the copy, placed from the
+  // border box's corner, lands one border width too far right and down.
+  const widths = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth]
+  const { coversBorder, movesBorder } = layerBox(cs)
+  const box = coversBorder
+    ? `inset:${widths.map((w) => `-${w}`).join(' ')};border:solid transparent;border-width:${widths.join(' ')};`
+    : 'inset:0;'
   const frost = document.createElement('div')
-  frost.style.cssText = 'position:absolute;inset:0;overflow:hidden;border-radius:inherit;z-index:-2'
+  frost.style.cssText = `position:absolute;${box}border-radius:inherit;overflow:hidden;z-index:-2`
   frost.appendChild(copy)
 
-  // The element's own background paints ABOVE its backdrop: move it to a layer
-  // between the frost and the content. Inlined data-URL backgrounds live on the
-  // clone's inline style; gradients/colors only in the computed style.
+  // The element's background and inset shadows paint ABOVE its backdrop, but the negative-z
+  // frost paints above the element's own, so they move to a layer between the frost and the
+  // content. Once that layer covers the border box it also paints over the element's border, so
+  // the border moves with them, and the layer paints all three in the browser's order. Inlined
+  // data-URL backgrounds live on the clone's inline style; gradients/colors only in the
+  // computed style. The padding places a content-box background.
   const bg = document.createElement('div')
-  bg.style.cssText = 'position:absolute;inset:0;border-radius:inherit;z-index:-1'
+  bg.style.cssText = `position:absolute;${box}border-radius:inherit;z-index:-1`
+  bg.style.padding = `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft}`
   bg.style.backgroundColor = cs.backgroundColor
   bg.style.backgroundImage = cloneEl.style.backgroundImage || cs.backgroundImage
-  for (const p of ['background-size', 'background-position', 'background-repeat', 'background-origin', 'background-clip']) {
-    bg.style.setProperty(p, cs.getPropertyValue(p))
+  for (const p of BG_PROPS) bg.style.setProperty(p, cs.getPropertyValue(p))
+  if (movesBorder) {
+    for (const p of BORDER_PROPS) bg.style.setProperty(p, cloneEl.style.getPropertyValue(p) || cs.getPropertyValue(p))
+    cloneEl.style.setProperty('border-color', 'transparent', 'important')
+    cloneEl.style.setProperty('border-image', 'none', 'important')
+  }
+  // Outer shadows stay on the element: they paint outside its border box, where no layer is.
+  const { inset: insetShadows, outer } = splitBoxShadow(cs.boxShadow)
+  if (insetShadows) {
+    bg.style.boxShadow = insetShadows
+    cloneEl.style.setProperty('box-shadow', outer || 'none', 'important')
   }
   cloneEl.style.setProperty('background-color', 'transparent', 'important')
   cloneEl.style.setProperty('background-image', 'none', 'important')
@@ -127,6 +162,34 @@ function insertFrost(cloneEl, orig, bf, copy, rootRect) {
   cloneEl.style.isolation = 'isolate'
   cloneEl.prepend(bg)
   cloneEl.prepend(frost)
+}
+
+/**
+ * Where the frost and background layers sit, from the element's overflow. They cover its border
+ * box, and the background layer paints its border, unless it clips its content: a clipping
+ * element would cut the moved border off at its padding box, so it keeps its own border. A scroll
+ * container keeps both layers in its padding box, at inset 0, because layers reaching into the
+ * border box stretch its scrollable area and showed scrollbars.
+ * @param {CSSStyleDeclaration} cs - the element's computed style
+ * @returns {{coversBorder: boolean, movesBorder: boolean}}
+ */
+function layerBox(cs) {
+  const overflow = `${cs.overflowX} ${cs.overflowY}`
+  if (/auto|scroll/.test(overflow)) return { coversBorder: false, movesBorder: false }
+  return { coversBorder: true, movesBorder: overflow === 'visible visible' }
+}
+
+/**
+ * Splits a computed box-shadow list into its inset and outer shadows.
+ * @param {string} value - e.g. `rgba(255, 255, 255, 0.14) 0px 0px 0px 1px inset, rgb(0, 0, 0) 0px 2px 4px 0px`
+ * @returns {{inset: string, outer: string}} each a comma-joined list, '' when there are none
+ */
+function splitBoxShadow(value) {
+  const inset = [], outer = []
+  if (value && value !== 'none') {
+    for (const layer of splitTopLevel(value, ',')) (/\binset\b/i.test(layer) ? inset : outer).push(layer.trim())
+  }
+  return { inset: inset.join(', '), outer: outer.join(', ') }
 }
 
 // Blur samples pixels from outside the element's box; keep payload within this bleed.
