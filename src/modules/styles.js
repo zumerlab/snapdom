@@ -752,29 +752,56 @@ function getSnapshot(el, preStyle = null, options = {}, shareInfo = null, sessio
 }
 
 /**
- * The min-width floor of a flex item whose min-width is auto, from its used width `width`.
+ * The used width of a box as its key writes it, in px: the computed width, plus padding and
+ * border when the key holds `box-sizing:border-box` and the page's box does not. A synthesized
+ * min-width floor is this width, and the differential path compares it the same way (diff.js).
+ * @param {CSSStyleDeclaration} cs - the box's computed style
+ * @param {boolean} borderBox - whether the key holds `box-sizing:border-box`
+ * @returns {string} '' when the computed width is not a px length
+ */
+export function keyedUsedWidth(cs, borderBox) {
+  const width = cs.width
+  if (!width || !width.endsWith('px')) return ''
+  if (!borderBox || cs.boxSizing === 'border-box') return width
+  let w = parseFloat(width)
+  for (const p of ['padding-left', 'padding-right', 'border-left-width', 'border-right-width']) {
+    w += parseFloat(cs.getPropertyValue(p)) || 0
+  }
+  // At the 1/1000px the snapshot's border-box width is rounded to (styleFreeze.js).
+  return `${Math.round(w * 1000) / 1000}px`
+}
+
+/**
+ * The min-width floor of a flex item whose min-width is auto, or '' for none.
  * An item of a horizontal flex row gets its used width. `auto` would let it grow with the
  * clone's raster drift (a wider fallback font pushed its row past its end), and #406's `0`
  * let it shrink below its content: a flex-basis:0 item took an equal share of its row, and in
  * a wrapping row stayed on a line it does not fit (#581). The used width breaks and shares
  * every row as the page did, and keeps an overflowing row's items at their width (#520).
- * In a wrapping row the floor is one layout unit less (1/60px, Gecko's; Blink and WebKit use
- * 1/64px): each used width can be rounded up by one, and six flex:1 items of a 100px row,
- * 16.671875px each in Blink, no longer fit on one line at that width.
- * Grid items, items of a column and scroll containers keep min-width:auto: ''.
- * inlineAllStyles writes it, and the differential path compares it with the live box (diff.js).
+ * In a wrapping row the floor is 1/60px under the used width: a used width can be rounded up
+ * by a layout unit (1/60px in Gecko, 1/64px in Blink and WebKit), and six flex:1 items of a
+ * 100px row, 16.671875px each in Blink, no longer fit on one line at that width. Blink and
+ * WebKit then snap the floor down to 1/64px, so an item that does not grow can come out up to
+ * 1/32px narrower than on the page.
+ * Grid items, items of a column, scroll containers and out-of-flow boxes get none.
+ * inlineAllStyles writes it into the key, and the differential path compares the key with it
+ * (diff.js), both from the live computed style, so the two cannot disagree.
  * Pinned by __tests__/snapdom.issue581.test.js, module.styles.flexFloor.test.js and
  * core.capture.diff.flexFloor.test.js.
  * @param {Element} el - a flex or grid item
  * @param {CSSStyleDeclaration} cs - its computed style
- * @param {string} width - its used width, in px
+ * @param {boolean} borderBox - whether its key holds `box-sizing:border-box`
  * @returns {string}
  */
-export function flexItemFloor(el, cs, width) {
+export function expectedFlexFloor(el, cs, borderBox) {
+  if (cs.minWidth !== 'auto' || cs.position === 'absolute' || cs.position === 'fixed') return ''
   const ox = cs.getPropertyValue('overflow-x')
+  if (ox !== 'visible' && ox !== 'clip') return ''
   const ps = el.parentElement && getStyle(el.parentElement)
-  if ((ox !== 'visible' && ox !== 'clip') || !ps || !ps.display.includes('flex') ||
+  if (!ps || !ps.display.includes('flex') ||
       ps.flexDirection.startsWith('row') !== (ps.writingMode === 'horizontal-tb')) return ''
+  const width = keyedUsedWidth(cs, borderBox)
+  if (!width) return ''
   const w = parseFloat(width)
   return ps.flexWrap !== 'nowrap' && w > 0 ? `${Math.max(0, w - 1 / 60).toFixed(3)}px` : width
 }
@@ -985,7 +1012,7 @@ export function inlineAllStyles(source, clone, sessionOrCtx, opts) {
 
   // The floor goes into the key, never `snap`, which outlives the capture and is shared with
   // twins: there an item kept the floor of the first twin read.
-  const floor = flexItem && pre.getPropertyValue('min-width') === 'auto' ? flexItemFloor(source, pre, snap.width) : ''
+  const floor = flexItem ? expectedFlexFloor(source, pre, snap['box-sizing'] === 'border-box') : ''
 
   // Only soften-eligible boxes (inline-sized, table, inline) key on content and flex-item
   // state; every other node skips that bookkeeping, so the hot path stays untouched.

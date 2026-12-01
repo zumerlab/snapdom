@@ -21,7 +21,7 @@ import { inlineImages } from '../modules/images.js'
 import { inlineBackgroundImages } from '../modules/background.js'
 import { compressCloneAssets, drawDecodedImages, numberCompressedAssets, snapshotCompressedAssets } from '../modules/compress.js'
 import { ligatureIconToImage, pinIconStruts } from '../modules/iconFonts.js'
-import { inlineAllStyles, flexItemFloor, marginsHold, sizeHolds } from '../modules/styles.js'
+import { inlineAllStyles, expectedFlexFloor, keyedUsedWidth, marginsHold, sizeHolds } from '../modules/styles.js'
 import { universeFor, stylesLeakAcrossSubtrees } from '../modules/authorStyles.js'
 import { ONE_LINE_PROP } from '../modules/styleFreeze.js'
 import { generateCSSClasses } from '../utils/index.js'
@@ -371,14 +371,9 @@ async function diffCapture(element, state, context, animated) {
       // Pinned by __tests__/core.capture.diff.collapseChain.test.js.
       if (p === 'min-width' && (live === 'auto' || (live === '0px' && frozen[p] !== '0px' &&
           cs.display.startsWith('table') && !OUT_OF_FLOW_KEY.test(key)))) {
-        let width = parseFloat(cs.width)
-        if (cs.boxSizing !== 'border-box' && key.includes('box-sizing:border-box')) {
-          width += ['padding-left', 'padding-right', 'border-left-width', 'border-right-width']
-            .reduce((n, prop) => n + (parseFloat(cs.getPropertyValue(prop)) || 0), 0)
-        }
-        live = `${width}px`
-        // A flex item's floor is its used width, less a layout unit in a wrapping row.
-        if (cs.minWidth === 'auto') live = flexItemFloor(srcN, cs, live) || live
+        // The floor a full capture would write now: a flex item's (styles.js), else the width.
+        const borderBox = key.includes('box-sizing:border-box')
+        live = expectedFlexFloor(srcN, cs, borderBox) || keyedUsedWidth(cs, borderBox) || live
       }
       if (!sameFrozenLength(live, frozen[p])) { drifted = true; break }
     }
