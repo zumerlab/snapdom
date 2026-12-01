@@ -14,7 +14,7 @@
  * @module styles
  */
 
-import { getStyleKey, softensWidth, softenNeedsAutoWidth, shouldIgnoreProp, getStyle, NO_DEFAULTS_TAGS, fullReadableProps, nudgeTrackList } from '../utils/index.js'
+import { getStyleKey, softensWidth, softenNeedsAutoWidth, shouldIgnoreProp, getStyle, NO_DEFAULTS_TAGS, fullReadableProps, nudgeTrackList, isTrackListProp } from '../utils/index.js'
 import { isFirefox, isSafari } from '../utils/browser.js'
 import {
   seq, env, bumpEpoch, bumpSeq, stampNode, stampSubtree, stampOf, shadowHostsOf, setupInvalidationOnce,
@@ -872,7 +872,7 @@ function normalizeInlineStyleToComputed(source, clone, computed, attr, animated)
     let val = computed.getPropertyValue(prop)
     // A track list resolves to its printed used tracks, nudged as getStyleKey nudges them, or
     // the inline value outranks the class and lays every row out 1/64px short.
-    if (val && (prop === 'grid-template-rows' || prop === 'grid-template-columns')) val = nudgeTrackList(val)
+    if (val && isTrackListProp(prop)) val = nudgeTrackList(val)
     // A retained <style> can still contain an important ID selector. The live inline
     // !important wins it; dropping that priority here reverses the cascade in the clone.
     if (val && (!borderWidth || val !== inline.getPropertyValue(prop))) clone.style.setProperty(prop, val, inline.getPropertyPriority(prop))

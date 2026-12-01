@@ -27,6 +27,7 @@ export const NO_DEFAULTS_TAGS = new Set([
 ])
 
 import { cache } from '../core/cache'
+import { isFirefox, isSafari } from './browser.js'
 import { ALWAYS_PROPS, CHROME_PROP } from '../modules/styleScan'
 import { isInternalNode, markInternalNode } from './ownership.js'
 
@@ -362,21 +363,33 @@ export const SIZE_EPSILON = 0.001
  *  idents, which cannot hold an unescaped dot). */
 const FRACTIONAL_TRACK_RE = /(^| )(\d+\.\d+)px(?= |$)/g
 
+/** Whether a property is a grid track list (`grid-template-rows`/`-columns`), frozen through
+ *  nudgeTrackList. */
+export function isTrackListProp(prop) {
+  return prop === 'grid-template-rows' || prop === 'grid-template-columns'
+}
+
 /**
  * A resolved `grid-template-rows`/`-columns` with each fractional px track nudged up past what
- * printing it lost. Blink prints a track at 6 significant digits, so it can be up to half the
- * last printed digit under the used size: 1/2000px for a 38.3906px row, but 1/200px for a
- * 1234.45px one, which SIZE_EPSILON alone would leave 1/64px short. The nudge is the larger of
- * the two below 10000px, where it stays under 1/64px. From 10000px a printed digit is wider
- * than a 1/64px step, so no nudge recovers the size and a larger one would push the track a
- * few steps past it: those keep SIZE_EPSILON.
+ * printing it lost. Every engine prints a track at 6 significant digits, so it can be up to half
+ * the last printed digit under the used size: 1/2000px for a 38.3906px row, but 1/200px for a
+ * 1234.45px one. What that costs depends on how the engine parses the length back:
+ * - Blink floors it onto its 1/64px grid, so SIZE_EPSILON alone left a 4-digit track 1/64px
+ *   short. There the nudge is the larger of the two below 10000px, where it stays under 1/64px.
+ *   From 10000px a printed digit is wider than a 1/64px step, so no nudge recovers the size and
+ *   a larger one would push the track a few steps past it: those keep SIZE_EPSILON.
+ * - Gecko rounds it to the nearest 1/60px, which absorbs the print loss: the larger nudge
+ *   pushed about a third of its 4-digit tracks one step past their size (1234.0166 laid out
+ *   as 1234.0333). WebKit keeps its tracks either way. Both keep SIZE_EPSILON.
+ * Line names are written as they are; the tracks between them are nudged.
  * @param {string} value - e.g. "700.797px 467.203px" or "[a] 38.3906px [b]"
  * @returns {string}
  */
 export function nudgeTrackList(value) {
+  const floorsTo64 = !isFirefox() && !isSafari()
   return value.replace(FRACTIONAL_TRACK_RE, (_, lead, n) => {
     const track = parseFloat(n)
-    const printLoss = track < 10000 ? 5 * 10 ** (Math.floor(Math.log10(track)) - 6) : 0
+    const printLoss = floorsTo64 && track < 10000 ? 5 * 10 ** (Math.floor(Math.log10(track)) - 6) : 0
     return `${lead}${(track + Math.max(SIZE_EPSILON, printLoss)).toFixed(3)}px`
   })
 }
@@ -439,7 +452,7 @@ function propKind(prop) {
   propKinds.set(prop, (shouldIgnoreProp(prop) ? IGNORED : 0) | (LOGICAL_TO_PHYSICAL.has(prop) ? LOGICAL : 0) |
     (HARD_WIDTH_PROPS.has(prop) ? HARD_WIDTH : 0) | (MIN_WIDTH_PROPS.has(prop) ? MIN_WIDTH : 0) |
     (prop === 'height' || prop === 'block-size' ? HEIGHT : 0) | (prop === 'width' || prop === 'inline-size' ? WIDTH : 0) |
-    (prop === 'grid-template-rows' || prop === 'grid-template-columns' ? TRACKS : 0))
+    (isTrackListProp(prop) ? TRACKS : 0))
   keyOrder.push(prop)
   return propKinds.get(prop)
 }
@@ -544,7 +557,7 @@ export function getStyleKey(snapshot, tagName, sizedByContent = true, isFlexItem
       // a 226.78125px row read "226.781px", and an `align-items: end` heading sat 1/64px up in
       // it and painted a pixel high on a real page. Each fractional track gets the same nudge.
       // Pinned by __tests__/snapdom.frozenGridTrackPrecision.test.js.
-      if (kind & TRACKS && value.includes('.')) {
+      if (kind & TRACKS) {
         slot(kind, `${prop}:${nudgeTrackList(value)}`)
         continue
       }

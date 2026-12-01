@@ -7,8 +7,10 @@
 // `align-items: end` heading sat 1/64px up in its 226.78125px row ("226.781px"), across the .5
 // that rounds its baseline, and painted one pixel higher than the live page.
 //
-// WebKit and Gecko keep the tracks, so this goes red only in Chromium. It runs on all three
-// engines as a guard on the nudge itself. Height precision is pinned separately by
+// Gecko prints the tracks short too, but rounds the length it parses back to the nearest
+// 1/60px, which hides the loss; WebKit keeps its tracks. So the painting tests go red only in
+// Chromium. They run on all three engines as a guard on the nudge itself, and the round-trip
+// test pins that the larger nudge stays Chromium-only. Height precision is pinned separately by
 // __tests__/snapdom.frozenHeightPrecision.test.js.
 import { describe, it, expect, afterEach } from 'vitest'
 import { snapdom } from '../src/index'
@@ -54,8 +56,11 @@ describe('frozen grid track precision', () => {
   it('lays a nudged track list out at the live track sizes, from tens to thousands of px', async () => {
     // 1/64px multiples whose 6-digit print is under the size, by up to half its last digit: a
     // fixed 1/1000px nudge leaves the 4-digit ones 1/64px short. A 5-digit one printed exactly
-    // must not be pushed past its size.
-    const tracks = [38.390625, 226.78125, 467.203125, 999.984375, 1234.453125, 4321.234375, 9876.546875, 10000.5, 15000.5]
+    // must not be pushed past its size. Gecko prints at 6 digits too but rounds a length to the
+    // nearest 1/60px, which hides the loss: there the larger nudge would push a k/60 track one
+    // step past its size, so those tracks are here as well.
+    const tracks = [38.390625, 226.78125, 467.203125, 999.984375, 1234.453125, 4321.234375, 9876.546875, 10000.5, 15000.5,
+      1234 + 1 / 60, 2000 + 31 / 60, 5000 + 7 / 60, 7777 + 43 / 60]
     root = document.createElement('div')
     const grids = [0, 1].map(() => {
       const grid = document.createElement('div')
