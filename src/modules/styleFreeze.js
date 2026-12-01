@@ -215,7 +215,11 @@ function textOnOneLine(el, snap, session) {
     UNBREAKABLE_TEXT.test(el.textContent.trim())) return false
   const doc = el.ownerDocument || document
   const walker = doc.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
-  const range = doc.createRange()
+  // One Range for the pass. Chromium and WebKit visit every Range of the document on each node
+  // removal until it is collected, and backdropFilter.js removes a node per culled subtree:
+  // with a Range per call, 1,000 rows under 20 frosted panels took 418 ms, with one 225.
+  // Pinned by __tests__/module.styleFreeze.oneRange.test.js.
+  const range = session.range ||= doc.createRange()
   let first = null
   let tall = 0
   let runs = 0

@@ -130,6 +130,7 @@ export function createCaptureSession(options = {}, retained = null) {
  * @property {object|null} share - identity-share tables
  * @property {WeakSet<Element>|null} oneLine
  * @property {WeakMap<Element, string>|null} axes
+ * @property {Range|null} range - the one Range textOnOneLine measures with (styleFreeze.js)
  * @property {WeakMap<Element, boolean>|null} flexOverflow
  * @property {object|null} stylesCtx - the one inlineAllStyles ctx of the pass
  * @property {object|null|undefined} stylesCtxOpts - the options stylesCtx was built for
@@ -179,6 +180,7 @@ export function createClonePass(run, options, nodeMap) {
     share: null,
     oneLine: null,
     axes: null,
+    range: null,
     flexOverflow: null,
     stylesCtx: null,
     stylesCtxOpts: null,
