@@ -219,9 +219,9 @@ function pxSum(v) {
   return t
 }
 
-/** How far a filter spreads pixels: blur() is a standard deviation, painting out to ~3x. */
-function filterReach(cs) {
-  const f = cs.filter
+/** How far a filter spreads pixels: blur() is a standard deviation, painting out to ~3x.
+ *  Also how far a backdrop-filter reads its backdrop (backdropFilter.js). */
+export function filterReach(f) {
   if (!f || f === 'none') return 0
   return f.includes('url(') ? CLIP_CULL_MARGIN : 3 * pxSum(f)
 }
@@ -233,7 +233,7 @@ function ancestorFilterReach(el, clip) {
   const memo = clip.filterReach ||= new WeakMap()
   let r = memo.get(el)
   if (r === undefined) {
-    r = filterReach(getStyle(el)) + (el === clip.root ? 0 : ancestorFilterReach(el.parentElement, clip))
+    r = filterReach(getStyle(el).filter) + (el === clip.root ? 0 : ancestorFilterReach(el.parentElement, clip))
     memo.set(el, r)
   }
   return r
@@ -266,7 +266,7 @@ function inkReach(el, cs, clip) {
   const em = parseFloat(cs.fontSize) || 16
   const outline = cs.outlineStyle === 'none' ? 0 : pxSum(cs.outlineWidth) + pxSum(cs.outlineOffset)
   const own = Math.max(em * (cs.display === 'list-item' ? 3 : 1), outline,
-    pxSum(cs.boxShadow), pxSum(cs.textShadow), filterReach(cs))
+    pxSum(cs.boxShadow), pxSum(cs.textShadow), filterReach(cs.filter))
   return own + ancestorFilterReach(el.parentElement, clip)
 }
 
@@ -299,7 +299,7 @@ function reachesClip(el, cs, b, clip) {
  * @param {{rect: {left:number,top:number,right:number,bottom:number}, root: Element}} clip
  * @returns {boolean}
  */
-function isOutsideClip(node, clip) {
+export function isOutsideClip(node, clip) {
   if (node === clip.root) return false
   const r = node.getBoundingClientRect()
   if (r.width === 0 && r.height === 0) return false
@@ -334,9 +334,10 @@ function isOutsideClip(node, clip) {
 /** Stand-in for a culled subtree, the shallow clone emptied. finishClipHusks sets its box
  *  once the whole tree is cloned and its culled siblings are known. Deliberately NOT
  *  registered in sessionCache.nodeMap so the pseudo/background walkers skip the pruned
- *  subtree. */
-function makeClipHusk(node, clip) {
-  const husk = node.cloneNode(false)
+ *  subtree. `from` is the node to empty: a node of a finished clone for backdrop-filter's
+ *  copies, which keeps the style it already carries. */
+export function makeClipHusk(node, clip, from = node) {
+  const husk = from.cloneNode(false)
   if (node.tagName === 'IMG') {
     husk.removeAttribute('src')
     husk.removeAttribute('srcset')
@@ -475,12 +476,13 @@ function foldClipRuns(parent, husks, shells, standIns) {
  * the fractions offset sizes drop (200 culled 30.4px blocks moved the window 80px).
  * Pinned by __tests__/core.clip.test.js.
  * @param {Element|null} clone - the root clone
- * @param {Object} sessionCache
- * @param {Object} options
+ * @param {{husks?: Map<Element, Element>}|null|undefined} clip
+ * @param {((node: Element, husk: Element) => void)|null} restyle - styles a husk that is not a
+ *   plain box; null for husks that already carry their style
  * @returns {Map<Element, Element>|null} culled source to the husk or spacer standing in for it
  */
-export function finishClipHusks(clone, sessionCache, options) {
-  const husks = sessionCache.clip?.husks
+export function finishClipHusks(clone, clip, restyle) {
+  const husks = clip?.husks
   if (!husks) return null
   const shells = !!clone?.querySelector?.('style')
   const standIns = new Map()
@@ -488,7 +490,7 @@ export function finishClipHusks(clone, sessionCache, options) {
   for (const husk of husks.keys()) if (husk.parentNode) parents.add(husk.parentNode)
   for (const parent of parents) foldClipRuns(parent, husks, shells, standIns)
   for (const [husk, node] of husks) {
-    dressClipHusk(husk, node, sessionCache, options)
+    dressClipHusk(husk, node, restyle)
     standIns.set(node, husk)
   }
   husks.clear()
@@ -504,10 +506,9 @@ const PLAIN_HUSK_DISPLAY = /^(block|flow-root|list-item|flex|grid|inline-block|i
  * on all three engines. Pinned by __tests__/core.clip.test.js.
  * @param {Element} husk
  * @param {Element} node
- * @param {Object} sessionCache
- * @param {Object} options
+ * @param {((node: Element, husk: Element) => void)|null} restyle - finishClipHusks
  */
-function dressClipHusk(husk, node, sessionCache, options) {
+function dressClipHusk(husk, node, restyle) {
   const cs = getStyle(node)
   if (!isSVGEl(node) && node.localName !== 'legend' && PLAIN_HUSK_DISPLAY.test(cs.display) &&
       cs.float === 'none' && cs.clear === 'none' && cs.position !== 'absolute' && cs.position !== 'fixed' &&
@@ -525,8 +526,8 @@ function dressClipHusk(husk, node, sessionCache, options) {
     const area = `${cs.gridRowStart} / ${cs.gridColumnStart} / ${cs.gridRowEnd} / ${cs.gridColumnEnd}`
     if (area !== 'auto / auto / auto / auto') css += `grid-area:${area};`
     husk.style.cssText = css
-  } else {
-    inlineAllStyles(node, husk, sessionCache, options)
+  } else if (restyle) {
+    restyle(node, husk)
   }
   const { width, height } = getUnscaledDimensions(node)
   if (width > 0) {
