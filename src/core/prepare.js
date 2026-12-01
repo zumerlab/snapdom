@@ -11,6 +11,7 @@
 
 import { generateCSSClasses, stripTranslate, debugWarn, getStyle, shadowHost } from '../utils/index.js'
 import { deepClone, finishClipHusks } from './clone.js'
+import { inlineAllStyles } from '../modules/styles.js'
 import { sessionWarn } from '../utils/debug.js'
 import { createCaptureSession, createClonePass } from './session.js'
 import { inlinePseudoElements } from '../modules/pseudo.js'
@@ -225,7 +226,7 @@ export async function prepareClone(element, options = {}, session = createCaptur
   try {
     clone = await deepClone(element, sessionCache, options)
     // Inside the try, ahead of the undo, so the husks measure the layout the cull read.
-    standIns = finishClipHusks(clone, sessionCache, options)
+    standIns = finishClipHusks(clone, sessionCache.clip, (node, husk) => inlineAllStyles(node, husk, sessionCache, options))
   } catch (e) {
     debugWarn(sessionCache, 'Capture failed while copying the element.', e)
     throw e

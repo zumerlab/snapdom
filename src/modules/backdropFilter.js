@@ -7,12 +7,16 @@
  */
 
 import { getStyle } from '../utils'
+import { filterReach, finishClipHusks, isOutsideClip, makeClipHusk } from '../core/clone.js'
+import { neutralizeRootMarginCollapse } from '../utils/capture.helpers.js'
+import { URL_PROPS } from './background.js'
 
 /**
- * Pre-compose every backdrop-filter in the clone as a frost layer. The capture root (its
- * backdrop is outside the capture) and replaced elements are skipped. Pinned by the
- * frosted-vs-control pixel check in __tests__/core.capture.diff.test.js and
- * __tests__/audit.tier5.fidelity.test.js.
+ * Pre-compose every backdrop-filter in the clone as a frost layer. Each target gets its own copy
+ * of the clone, cut at the target in tree order and trimmed to what the filter can reach
+ * (trimCopy). The capture root (its backdrop is outside the capture) and replaced elements are
+ * skipped. Pinned by the frosted-vs-control pixel check in __tests__/core.capture.diff.test.js
+ * and __tests__/audit.tier5.fidelity.test.js.
  * @param {Element} root - Original capture root (for viewport rects)
  * @param {Element} clone - Prepared clone (styles and resources already inlined)
  * @param {Map<Node, Node>} [nodeMap] - the capture's own; the global one is stale in nested iframes
@@ -36,7 +40,6 @@ export function emulateBackdropFilters(root, clone, nodeMap = new Map()) {
   const rects = targets.length > 1 ? new Map() : null
   const jobs = targets.map((t, i) => {
     const copy = clone.cloneNode(true)
-    prunePayload(copy, clone, t.orig.getBoundingClientRect(), nodeMap, rects)
     removeSelfAndFollowing(nodeAtPath(copy, t.path))
     // Earlier bf elements survive inside this copy (they precede in tree order);
     // kill their raw backdrop-filter so the rasterizer can't smear it (#457).
@@ -47,6 +50,10 @@ export function emulateBackdropFilters(root, clone, nodeMap = new Map()) {
         prev.style.setProperty('-webkit-backdrop-filter', 'none', 'important')
       }
     }
+    // After the cut, each level of the copy holds a prefix of the clone's children, so the
+    // two still walk in step by child index.
+    trimCopy(copy, clone, root, t.orig.getBoundingClientRect(), t.bf, nodeMap, rects)
+    emptyCopiedStyles(copy)
     return { ...t, copy }
   })
 
@@ -126,16 +133,40 @@ function insertFrost(cloneEl, orig, bf, copy, rootRect) {
 const PRUNE_MARGIN = 128
 
 /**
- * Empties heavy payload (img src, background-image) on copy nodes whose original
- * rect can't reach the frost box. Structure is never removed: dropping nodes
- * could reflow the copy and misalign the visible part.
+ * Trims a copy to what the frost can show. A subtree that paints nowhere within the filter's
+ * reach of the frost box becomes a husk, as in clip mode (isOutsideClip, makeClipHusk,
+ * finishClipHusks): it keeps only its box, so what stays does not move, and no image (img src,
+ * background, mask or border image). Nodes kept but out of the payload margin lose their img
+ * src and background-image.
+ * @param {Element} copy - the cut copy of `clone`
+ * @param {Element} clone
+ * @param {Element} root - the capture root
+ * @param {DOMRect} rect - the frosted element's box
+ * @param {string} bf - its computed backdrop-filter
+ * @param {Map<Node, Node>} nodeMap
+ * @param {Map<Element, DOMRect>|null} rects - live rects shared across targets
  */
-function prunePayload(copy, clone, rect, nodeMap, rects) {
+function trimCopy(copy, clone, root, rect, bf, nodeMap, rects) {
+  const reach = filterReach(bf)
+  const clip = {
+    rect: { left: rect.left - reach, top: rect.top - reach, right: rect.right + reach, bottom: rect.bottom + reach },
+    root,
+  }
+  const kept = new Map()
   const stack = [[copy, clone]]
   while (stack.length) {
     const [c, o] = stack.pop()
     const orig = nodeMap.get(o)
     if (orig?.nodeType === 1) {
+      if (isOutsideClip(orig, clip)) {
+        // A husk that keeps its style (not a plain box: absolute, float...) keeps the clone's
+        // inline style too, inlined data URLs included.
+        const husk = makeClipHusk(orig, clip, c)
+        for (const p of URL_PROPS) if (husk.style?.getPropertyValue(p)) husk.style.setProperty(p, 'none')
+        c.replaceWith(husk)
+        continue
+      }
+      kept.set(c, orig)
       let r = rects?.get(orig)
       if (!r) { r = orig.getBoundingClientRect(); rects?.set(orig, r) }
       if (r.left > rect.right + PRUNE_MARGIN || r.right < rect.left - PRUNE_MARGIN ||
@@ -146,6 +177,24 @@ function prunePayload(copy, clone, rect, nodeMap, rects) {
     }
     const cc = c.children, oc = o.children
     for (let i = 0; i < cc.length; i++) stack.push([cc[i], oc[i]])
+  }
+  // As in a clip capture, the margins that collapse through the root's edges are zeroed once
+  // the husks are dressed, or a husk standing for the first child takes its margin back.
+  const standIns = finishClipHusks(copy, clip, null)
+  if (standIns) neutralizeRootMarginCollapse(root, copy, kept, standIns)
+}
+
+/**
+ * Empties the copy's <style> elements. Each copies one the clone already holds, and a <style>
+ * applies to the whole document wherever it sits, so the copy's rules add only size: the whole
+ * author sheet once per frosted element. Emptied, not removed, so sibling selectors still match
+ * the same elements in the copy.
+ * @param {Element} copy
+ */
+function emptyCopiedStyles(copy) {
+  for (const style of copy.querySelectorAll('style')) {
+    // A prelude-less @scope applies to the <style>'s own parent, which here is in the copy.
+    if (!/@scope\s*\{/.test(style.textContent)) style.textContent = ''
   }
 }
 
