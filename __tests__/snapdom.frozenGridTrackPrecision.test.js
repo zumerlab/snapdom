@@ -92,22 +92,37 @@ describe('frozen grid track precision', () => {
     expect(Math.abs(row - liveTop)).toBeLessThan(0.5)
   })
 
-  it('keeps the nudged tracks through a differential frame that leaves the grid alone', async () => {
-    const mounted = mount()
+  // A page whose grid nothing changes must not be captured again from scratch on every frame.
+  // Read live, each track prints a hair under what the key froze: compared as one string, or
+  // with the 2/1000px tolerance of a single length, the grid read as drifted on every frame and
+  // the reconcile read it again. There is no counter of full captures: a frame the differential
+  // path does not serve is one, so each frame must be attempted and served.
+  it.each([
+    // A 4-digit track, nudged by more than a 1/1000px compare would let through.
+    ['implicit rows with a 4-digit track', ''],
+    // Written inline, the list is re-resolved onto the clone inline (normalizeInlineStyleToComputed).
+    ['an inline calc() track list with a 4-digit track', `calc(1000px + 234.453125px) repeat(${ROWS}, calc(32px * 1.2))`],
+  ])('serves frame after frame of an untouched grid without a full capture or a re-read (%s)', async (_, inlineRows) => {
+    const FRAMES = 5
+    const mounted = mount(inlineRows)
     root = mounted.root
-    // A 4-digit track as well, nudged by more than a 1/1000px compare would let through.
     const tall = document.createElement('div')
     tall.style.height = '1234.453125px'
     mounted.grid.prepend(tall)
+    const rows = getComputedStyle(mounted.grid).gridTemplateRows
+    expect(rows.startsWith('1234.')).toBe(true)
     for (let i = 0; i < 4; i++) await snapdom(root) // burst engaged, artifacts retained
-    mounted.grid.children[4].textContent = 'Ab'
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    const { served, reconciled } = __diffStats
-    const frame = await snapdom(root)
-    // Read live, a track prints a hair under what the key froze; compared as one string, the
-    // grid read as drifted and was re-read on every frame.
-    expect(__diffStats.served).toBe(served + 1)
-    expect(__diffStats.reconciled).toBe(reconciled)
-    expect(frame.url).toBe((await snapdom(root, { burst: false })).url)
+    for (let f = 0; f < FRAMES; f++) {
+      // Text that keeps the row's size: the grid's tracks stay as they are.
+      mounted.grid.children[1 + f].textContent = f % 2 ? 'Ag' : 'Ab'
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const { attempts, served, reconciled } = __diffStats
+      const frame = await snapdom(root)
+      expect(__diffStats.attempts, `frame ${f}: attempted`).toBe(attempts + 1)
+      expect(__diffStats.served, `frame ${f}: served without a full capture`).toBe(served + 1)
+      expect(__diffStats.reconciled, `frame ${f}: no box read again`).toBe(reconciled)
+      expect(frame.url, `frame ${f}: equals a full capture`).toBe((await snapdom(root, { burst: false })).url)
+    }
+    expect(getComputedStyle(mounted.grid).gridTemplateRows).toBe(rows)
   })
 })
