@@ -1342,10 +1342,12 @@ async function cloneVideo(node, sessionCache, options) {
   if (width > 0) img.style.width = `${width}px`
   if (height > 0) img.style.height = `${height}px`
   img.style.boxSizing = 'border-box'
-  // The video's own fit, not a fixed 'contain': the UA sheet's `video { object-fit: contain }`
-  // is in the computed value, and an author's cover or fill must survive. Inline, as the
-  // fixed value was, so the img's own default (fill) never applies; object-position already
-  // reaches the img through inlineAllStyles. Pinned by __tests__/core.clone.videoFit.test.js.
+  // The video's own fit, not a fixed 'contain', which outranked an author's cover or fill. The
+  // class inlineAllStyles writes carries the fit today, contain included, because the
+  // default-style probe reads `fill` for a video. Inline, the computed value keeps the img off
+  // its own default (fill) if the probe ever reads the video default (contain) and drops it
+  // from the class. object-position reaches the img through the class.
+  // Pinned by __tests__/core.clone.videoFit.test.js.
   img.style.objectFit = getStyle(node).objectFit || 'contain'
 
   sessionCache.nodeMap.set(img, node)

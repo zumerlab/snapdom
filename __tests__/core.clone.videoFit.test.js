@@ -4,6 +4,8 @@
 //
 // Proven to fail: `img.style.objectFit = 'contain'` in cloneVideo turns the cover and fill arms
 // red. The left-top arm guards object-position, which reaches the img through the class rule.
+// Without the inline fit the pixel arms still pass (the class carries it today); the inline
+// arms fail.
 import { describe, it, expect, beforeAll, afterEach } from 'vitest'
 import { snapdom } from '../src/index.js'
 
@@ -111,6 +113,19 @@ describe('cloneVideo — object-fit and object-position', () => {
     expect(isPicture(canvas, BOX / 2, 2)).toBe(true)
     expect(isPicture(canvas, BOX / 2, BOX - 3)).toBe(false)
   }, 15000)
+
+  // The default-style probe reads `fill` for a video, so the class already carries its fit,
+  // contain included. The inline value is what keeps the img off its own `fill` default if the
+  // probe ever reads the video default (contain) and drops it from the class: pinned here.
+  it.each([['cover', 'object-fit: cover;'], ['fill', 'object-fit: fill;'], ['contain', '']])(
+    'writes the video\'s computed fit inline on the img (%s)', async (fit, css) => {
+      const video = await mountPoster(css)
+      expect(getComputedStyle(video).objectFit).toBe(fit)
+      const result = await snapdom(video, { burst: false })
+      const svg = new DOMParser().parseFromString(decodeURIComponent(result.url.split(',')[1]), 'image/svg+xml')
+      const img = svg.getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'img')[0]
+      expect(img.style.objectFit).toBe(fit)
+    }, 15000)
 
   it('keeps the default contain of an unstyled video', async () => {
     const canvas = await capture(await mountFrame(''))
