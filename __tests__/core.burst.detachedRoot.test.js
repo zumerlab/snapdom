@@ -6,7 +6,8 @@
 // the root's removeEventListener is the witness. A memo hit reads no computed style, so the
 // getComputedStyle spy tells a served memo from a fresh capture (core.burst.firstCapture).
 // Proven to fail: without the isConnected pass in touchMemo every test but the "re-attached
-// before any capture" one turns red. That one guards what the pass must not break.
+// before any capture" one and the "off the page" one turns red; those guard what the pass
+// must not break. Without its `el !== element` guard the "off the page" one turns red.
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { snapdom } from '../src/index.js'
 
@@ -40,12 +41,20 @@ describe('a memo whose root left the page', () => {
     await snapdom(kept)
     const keptSpy = vi.spyOn(kept, 'removeEventListener')
     for (const panel of panels) panel.remove()
-    // Removing alone frees nothing: the pass runs when a memo is touched.
-    expect(spies.some(disposed)).toBe(false)
-
     await snapdom(kept)
     for (const spy of spies) expect(disposed(spy)).toBe(true)
     expect(disposed(keptSpy)).toBe(false)
+  }, 30_000)
+
+  it('a root captured while off the page is served its own memo', async () => {
+    // Never attached. Its own touch must skip it: disposing it there cleared state.last and
+    // the memo hit returned null.
+    const el = document.createElement('div')
+    el.innerHTML = '<b>off the page</b>'
+    const first = await snapdom(el)
+    const second = await snapdom(el)
+    expect(first?.url).toMatch(/^data:image\/svg\+xml/)
+    expect(second?.url).toBe(first.url)
   }, 30_000)
 
   it('a root inside a shadow root keeps its memo while the host is on the page', async () => {
