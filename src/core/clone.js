@@ -592,12 +592,6 @@ export async function deepClone(node, sessionCache, options) {
     if (NO_CAPTURE_TAGS.has(tag)) {
       return null
     }
-    // A foreignObject cannot nest in another, and the capture already wraps everything in
-    // one, so browsers would skip it silently.
-    if (tag === 'foreignobject' && node.parentElement?.closest?.('foreignObject')) {
-      debugWarn(sessionCache, 'Skipped a nested <foreignObject>; it can\'t be captured.')
-      return null
-    }
     // A <picture>'s <source> out-ranks the <img> src and keeps an external URL, which
     // svg-as-image will not load: the picture rasterizes blank. The <img> is already frozen to
     // the live choice (freezeImgSrcset), so drop the sources.

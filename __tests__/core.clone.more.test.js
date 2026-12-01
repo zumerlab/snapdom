@@ -891,41 +891,6 @@ describe('deepClone – form validation attrs (NEW-8)', () => {
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// NEW-9 — nested <foreignObject> inside SVG is skipped (SVG spec limitation)
-// ─────────────────────────────────────────────────────────────────────────────
-describe('deepClone – nested foreignObject skipped (NEW-9)', () => {
-  let session
-  beforeEach(() => {
-    session = {
-      styleMap: new Map(),
-      styleCache: new WeakMap(),
-      nodeMap: new Map(),
-    }
-  })
-  afterEach(() => { document.body.innerHTML = '' })
-
-  it('returns null for a <foreignObject> nested inside another <foreignObject>', async () => {
-    // outer foreignObject in source DOM
-    const outerFO = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject')
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-    const innerFO = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject')
-    outerFO.appendChild(svg)
-    svg.appendChild(innerFO)
-    document.body.appendChild(outerFO)
-
-    const result = await deepClone(innerFO, session, {})
-    expect(result).toBeNull()
-  })
-
-  it('does not skip a top-level <foreignObject> (no ancestor FO in source DOM)', async () => {
-    const fo = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject')
-    document.body.appendChild(fo)
-    const result = await deepClone(fo, session, {})
-    expect(result).not.toBeNull()
-  })
-})
-
-// ─────────────────────────────────────────────────────────────────────────────
 // ROB-3 — XML-invalid control chars are stripped by the single sanitizeCloneForXHTML
 // walk that both serialization paths run on the finished clone (was per-node in deepClone)
 // ─────────────────────────────────────────────────────────────────────────────
