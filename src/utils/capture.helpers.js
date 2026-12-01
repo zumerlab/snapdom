@@ -375,6 +375,9 @@ function firstInFlowBlockChild(el, side) {
  * clone (inside an `all:initial` wrapper) keeps them and clips the far edge, so the chain from
  * each open edge is zeroed on the CLONE. Returns the zeroed source elements (top, `null`,
  * bottom), source-only so diff.js can compare the live list with the retained capture's.
+ * For `<html>`, which keeps its margins inside it, it zeroes nothing: it writes
+ * `display: flow-root` on the clone (unless `<html>` already forms a block formatting context)
+ * and returns `[]`.
  * Pinned by __tests__/utils.capture.helpers.test.js, __tests__/core.clip.test.js and
  * __tests__/core.capture.diff.collapseChain.test.js.
  *

@@ -74,6 +74,23 @@ describe('capture of <html> with margins inside it', () => {
     expect(canvas.height).toBe(document.documentElement.clientHeight)
   })
 
+  // A <html> that already forms a block formatting context keeps its own display: as flex, it
+  // places <body> at its end, where flow-root would put it back on the left.
+  it('keeps the display and layout of a <html> that is a flex container', async () => {
+    const html = document.documentElement
+    const style = html.getAttribute('style')
+    html.style.display = 'flex'
+    html.style.justifyContent = 'flex-end'
+    undo.push(() => { if (style === null) html.removeAttribute('style'); else html.setAttribute('style', style) })
+    const page = mountPage()
+    expect(page.x).toBeGreaterThan(200)
+    const canvas = await snapdom.toCanvas(html, opts)
+    expect(rows(canvas, page.x, isRed).first).toBe(page.redTop)
+    expect(rows(canvas, page.x, isGreen).last + 1).toBe(page.greenBottom)
+    expect(rows(canvas, 10, isRed).first).toBe(-1)
+    expect(canvas.height).toBe(html.offsetHeight)
+  })
+
   it('draws the page where it is at the pinned border box', async () => {
     const page = mountPage()
     const canvas = await snapdom.toCanvas(document.documentElement, { ...opts, __pinned: true })
