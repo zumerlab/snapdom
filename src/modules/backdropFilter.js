@@ -7,7 +7,7 @@
  */
 
 import { getStyle } from '../utils'
-import { filterReach, finishClipHusks, isOutsideClip, makeClipHusk } from '../core/clone.js'
+import { clipRect, createClipReads, filterReach, finishClipHusks, isOutsideClip, makeClipHusk } from '../core/clone.js'
 import { neutralizeRootMarginCollapse } from '../utils/capture.helpers.js'
 import { URL_PROPS } from './background.js'
 
@@ -36,8 +36,8 @@ export function emulateBackdropFilters(root, clone, nodeMap = new Map()) {
 
   const rootRect = root.getBoundingClientRect()
   // Snapshot every backdrop copy from the pristine clone before any frost mutates it.
-  // The live layout is untouched until the frost loop, so a source rect repeats across targets.
-  const rects = targets.length > 1 ? new Map() : null
+  // The live layout is untouched until the frost loop, so every copy shares one set of reads.
+  const reads = createClipReads()
   const jobs = targets.map((t, i) => {
     const copy = clone.cloneNode(true)
     removeSelfAndFollowing(nodeAtPath(copy, t.path))
@@ -52,7 +52,7 @@ export function emulateBackdropFilters(root, clone, nodeMap = new Map()) {
     }
     // After the cut, each level of the copy holds a prefix of the clone's children, so the
     // two still walk in step by child index.
-    trimCopy(copy, clone, root, t.orig.getBoundingClientRect(), t.bf, nodeMap, rects)
+    trimCopy(copy, clone, root, t.orig.getBoundingClientRect(), t.bf, nodeMap, reads)
     emptyCopiedStyles(copy)
     return { ...t, copy }
   })
@@ -144,13 +144,14 @@ const PRUNE_MARGIN = 128
  * @param {DOMRect} rect - the frosted element's box
  * @param {string} bf - its computed backdrop-filter
  * @param {Map<Node, Node>} nodeMap
- * @param {Map<Element, DOMRect>|null} rects - live rects shared across targets
+ * @param {ReturnType<typeof createClipReads>} reads - the live layout reads every copy shares
  */
-function trimCopy(copy, clone, root, rect, bf, nodeMap, rects) {
+function trimCopy(copy, clone, root, rect, bf, nodeMap, reads) {
   const reach = filterReach(bf)
   const clip = {
     rect: { left: rect.left - reach, top: rect.top - reach, right: rect.right + reach, bottom: rect.bottom + reach },
     root,
+    ...reads,
   }
   const kept = new Map()
   const stack = [[copy, clone]]
@@ -167,8 +168,7 @@ function trimCopy(copy, clone, root, rect, bf, nodeMap, rects) {
         continue
       }
       kept.set(c, orig)
-      let r = rects?.get(orig)
-      if (!r) { r = orig.getBoundingClientRect(); rects?.set(orig, r) }
+      const r = clipRect(orig, clip)
       if (r.left > rect.right + PRUNE_MARGIN || r.right < rect.left - PRUNE_MARGIN ||
           r.top > rect.bottom + PRUNE_MARGIN || r.bottom < rect.top - PRUNE_MARGIN) {
         if (c.tagName === 'IMG') c.setAttribute('src', 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=')

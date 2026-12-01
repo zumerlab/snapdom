@@ -274,12 +274,11 @@ function inkReach(el, cs, clip) {
  * Whether a box's painting can reach the clip rect: inside it, or within its ink reach and
  * never beyond CLIP_CULL_MARGIN. Only boxes inside that band pay the style read.
  * @param {Element} el
- * @param {CSSStyleDeclaration|null} cs - the element's computed style when already read
  * @param {{left:number,top:number,right:number,bottom:number}} b
  * @param {{rect: {left:number,top:number,right:number,bottom:number}, root: Element}} clip
  * @returns {boolean}
  */
-function reachesClip(el, cs, b, clip) {
+function reachesClip(el, b, clip) {
   const rect = clip.rect
   const gap = Math.max(rect.left - b.right, b.left - rect.right, rect.top - b.bottom, b.top - rect.bottom)
   if (gap <= 0) return true
@@ -287,46 +286,86 @@ function reachesClip(el, cs, b, clip) {
   // The escape scan revisits a subtree once per ancestor level, so the reach is memoized.
   const memo = clip.inkReach ||= new WeakMap()
   let reach = memo.get(el)
-  if (reach === undefined) memo.set(el, reach = inkReach(el, cs || getStyle(el), clip))
+  if (reach === undefined) memo.set(el, reach = inkReach(el, getStyle(el), clip))
   return gap <= reach
 }
 
 /**
- * Clip mode: true when the node and its whole subtree paint outside the window. Keeps
- * zero-sized boxes and non-replaced inlines (no fixed-size husk holds their slot), and any
- * box with a descendant that escapes into the window (fixed widgets, negative offsets).
+ * Memos for the live layout reads that cull decisions make, for clips that share them. A clip
+ * capture makes one clip and leaves them out. backdropFilter.js makes a clip per frosted element
+ * over the same page, and without a shared set each one read the position of every box again:
+ * 1,000 rows under 20 frosted panels read them 20 times (#576). The ink and filter reach memos
+ * depend only on the clip root, so clips with the same root may share them too.
+ * @returns {{boxes: WeakMap<Element, Object|null>, rects: WeakMap<Element, DOMRect>, fits: WeakMap<Element, Object>,
+ *   inkReach: WeakMap<Element, number>, filterReach: WeakMap<Element, number>}}
+ */
+export function createClipReads() {
+  return { boxes: new WeakMap(), rects: new WeakMap(), fits: new WeakMap(), inkReach: new WeakMap(), filterReach: new WeakMap() }
+}
+
+/** The element's border box, from clip.rects when the clip shares its reads. */
+export function clipRect(el, clip) {
+  const memo = clip.rects
+  if (!memo) return el.getBoundingClientRect()
+  let r = memo.get(el)
+  if (!r) memo.set(el, r = el.getBoundingClientRect())
+  return r
+}
+
+/**
+ * The box a node paints in, scroll overflow included, or null for a node that is never culled:
+ * a zero-sized box or a non-replaced inline (no fixed-size husk holds its slot). Memoized in
+ * clip.boxes when the clip shares its reads.
  * @param {Element} node
- * @param {{rect: {left:number,top:number,right:number,bottom:number}, root: Element}} clip
+ * @param {{boxes?: WeakMap<Element, Object|null>}} clip
+ * @returns {{left:number,top:number,right:number,bottom:number}|null}
+ */
+function cullBox(node, clip) {
+  let box = clip.boxes?.get(node)
+  if (box !== undefined) return box
+  box = null
+  const r = clipRect(node, clip)
+  const cs = r.width !== 0 || r.height !== 0 ? getStyle(node) : null
+  if (cs && (cs.display !== 'inline' || CLIP_REPLACED_TAGS.has((node.localName || '').toLowerCase()))) {
+    // Scroll overflow grows right/down in horizontal-ltr; mirror for rtl / vertical modes.
+    const sw = node.scrollWidth || 0
+    const sh = node.scrollHeight || 0
+    box = {
+      left: cs.direction === 'rtl' ? Math.min(r.left, r.right - sw) : r.left,
+      top: r.top,
+      right: Math.max(r.right, r.left + sw),
+      bottom: Math.max(r.bottom, r.top + sh)
+    }
+    const wm = cs.writingMode || ''
+    if (wm.startsWith('vertical') || wm.startsWith('sideways')) {
+      box.top = Math.min(r.top, r.bottom - sh)
+      box.left = Math.min(box.left, r.right - sw)
+    }
+  }
+  clip.boxes?.set(node, box)
+  return box
+}
+
+/**
+ * Clip mode: true when the node and its whole subtree paint outside the window. Keeps
+ * zero-sized boxes and non-replaced inlines (cullBox), and any box with a descendant that
+ * escapes into the window (fixed widgets, negative offsets).
+ * @param {Element} node
+ * @param {{rect: {left:number,top:number,right:number,bottom:number}, root: Element}} clip -
+ *   with the memos of createClipReads when several clips share them
  * @returns {boolean}
  */
 export function isOutsideClip(node, clip) {
   if (node === clip.root) return false
-  const r = node.getBoundingClientRect()
-  if (r.width === 0 && r.height === 0) return false
-  const cs = getStyle(node)
-  if (cs.display === 'inline' && !CLIP_REPLACED_TAGS.has((node.localName || '').toLowerCase())) return false
-  // Scroll overflow grows right/down in horizontal-ltr; mirror for rtl / vertical modes.
-  const sw = node.scrollWidth || 0
-  const sh = node.scrollHeight || 0
-  const box = {
-    left: cs.direction === 'rtl' ? Math.min(r.left, r.right - sw) : r.left,
-    top: r.top,
-    right: Math.max(r.right, r.left + sw),
-    bottom: Math.max(r.bottom, r.top + sh)
-  }
-  const wm = cs.writingMode || ''
-  if (wm.startsWith('vertical') || wm.startsWith('sideways')) {
-    box.top = Math.min(r.top, r.bottom - sh)
-    box.left = Math.min(box.left, r.right - sw)
-  }
-  if (reachesClip(node, cs, box, clip)) return false
+  const box = cullBox(node, clip)
+  if (!box || reachesClip(node, box, clip)) return false
   // Escape scan: a descendant whose painted box reaches the window (gBCR reads only) vetoes
   // the cull; deeper levels then cull its siblings.
   const tw = (node.ownerDocument || document).createTreeWalker(node, NodeFilter.SHOW_ELEMENT)
   while (tw.nextNode()) {
     const d = /** @type {Element} */ (tw.currentNode)
-    const dr = d.getBoundingClientRect()
-    if ((dr.width > 0 || dr.height > 0) && reachesClip(d, null, dr, clip)) return false
+    const dr = clipRect(d, clip)
+    if ((dr.width > 0 || dr.height > 0) && reachesClip(d, dr, clip)) return false
   }
   return true
 }
@@ -490,7 +529,7 @@ export function finishClipHusks(clone, clip, restyle) {
   for (const husk of husks.keys()) if (husk.parentNode) parents.add(husk.parentNode)
   for (const parent of parents) foldClipRuns(parent, husks, shells, standIns)
   for (const [husk, node] of husks) {
-    dressClipHusk(husk, node, restyle)
+    dressClipHusk(husk, node, clip, restyle)
     standIns.set(node, husk)
   }
   husks.clear()
@@ -501,35 +540,75 @@ export function finishClipHusks(clone, clip, restyle) {
 const PLAIN_HUSK_DISPLAY = /^(block|flow-root|list-item|flex|grid|inline-block|inline-flex|inline-grid|inline)$/
 
 /**
+ * What a plain in-flow box's husk needs to hold its slot, as cssText, or '' when the box is not
+ * plain and keeps its full style.
+ * @param {Element} node
+ * @returns {string}
+ */
+function plainHuskCss(node) {
+  const cs = getStyle(node)
+  if (isSVGEl(node) || node.localName === 'legend' || !PLAIN_HUSK_DISPLAY.test(cs.display) ||
+      cs.float !== 'none' || cs.clear !== 'none' || cs.position === 'absolute' || cs.position === 'fixed' ||
+      cs.writingMode !== 'horizontal-tb' || cs.counterReset !== 'none' || cs.counterIncrement !== 'none' ||
+      (cs.counterSet || 'none') !== 'none' || (cs.anchorName || 'none') !== 'none' || (cs.zoom || '1') !== '1') return ''
+  // A zero side stays zero: auto would let a src-less <img> take its broken-image size.
+  let css = `display:${cs.display};width:0;height:0;margin:${cs.marginTop} ${cs.marginRight} ${cs.marginBottom} ${cs.marginLeft};padding:0;border:0;`
+  if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') css += `overflow:${cs.overflowX} ${cs.overflowY};`
+  if (cs.contain !== 'none') css += `contain:${cs.contain};`
+  if (cs.columnCount !== 'auto' || cs.columnWidth !== 'auto') css += `columns:${cs.columnWidth} ${cs.columnCount};`
+  if (cs.verticalAlign !== 'baseline') css += `vertical-align:${cs.verticalAlign};`
+  if (cs.order !== '0') css += `order:${cs.order};`
+  if (cs.alignSelf !== 'auto') css += `align-self:${cs.alignSelf};`
+  if (cs.justifySelf !== 'auto') css += `justify-self:${cs.justifySelf};`
+  const area = `${cs.gridRowStart} / ${cs.gridColumnStart} / ${cs.gridRowEnd} / ${cs.gridColumnEnd}`
+  if (area !== 'auto / auto / auto / auto') css += `grid-area:${area};`
+  return css
+}
+
+/**
+ * The live size of a culled box, and in block flow the live gaps to its siblings: an empty
+ * husk loses the child margins that collapsed through it (16px per Wikipedia <section>), so
+ * block-flow husks take the LIVE gap on both edges. null for a gap left to the margin.
+ * @param {Element} node
+ * @param {{rects?: WeakMap<Element, DOMRect>}} clip
+ * @returns {{width: number, height: number, top: number|null, bottom: number|null}}
+ */
+function measureHusk(node, clip) {
+  const { width, height } = getUnscaledDimensions(node)
+  let top = null, bottom = null
+  const cs = getStyle(node)
+  const parentDisplay = node.parentElement ? getStyle(node.parentElement).display : ''
+  if (!/flex|grid|table/.test(parentDisplay) && !cs.display.startsWith('inline') && cs.float === 'none' &&
+      (cs.position === 'static' || cs.position === 'relative')) {
+    const r = clipRect(node, clip)
+    top = siblingGap(node, r, -1)
+    bottom = siblingGap(node, r, 1)
+  }
+  return { width, height, top, bottom }
+}
+
+/**
  * A frozen, hidden box. A plain in-flow box gets only what places it, not its full computed
  * style: a Zumly board window (47 culled tiles) went from 5.9 ms to 3.5 ms, pixel-identical
- * on all three engines. Pinned by __tests__/core.clip.test.js.
+ * on all three engines. Pinned by __tests__/core.clip.test.js. What it reads of the live node
+ * is kept in clip.fits when clips share their reads (createClipReads), since each frosted
+ * element's copy culls mostly the same boxes.
  * @param {Element} husk
  * @param {Element} node
+ * @param {{fits?: WeakMap<Element, Object>, rects?: WeakMap<Element, DOMRect>}} clip
  * @param {((node: Element, husk: Element) => void)|null} restyle - finishClipHusks
  */
-function dressClipHusk(husk, node, restyle) {
-  const cs = getStyle(node)
-  if (!isSVGEl(node) && node.localName !== 'legend' && PLAIN_HUSK_DISPLAY.test(cs.display) &&
-      cs.float === 'none' && cs.clear === 'none' && cs.position !== 'absolute' && cs.position !== 'fixed' &&
-      cs.writingMode === 'horizontal-tb' && cs.counterReset === 'none' && cs.counterIncrement === 'none' &&
-      (cs.counterSet || 'none') === 'none' && (cs.anchorName || 'none') === 'none' && (cs.zoom || '1') === '1') {
-    // A zero side stays zero: auto would let a src-less <img> take its broken-image size.
-    let css = `display:${cs.display};width:0;height:0;margin:${cs.marginTop} ${cs.marginRight} ${cs.marginBottom} ${cs.marginLeft};padding:0;border:0;`
-    if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') css += `overflow:${cs.overflowX} ${cs.overflowY};`
-    if (cs.contain !== 'none') css += `contain:${cs.contain};`
-    if (cs.columnCount !== 'auto' || cs.columnWidth !== 'auto') css += `columns:${cs.columnWidth} ${cs.columnCount};`
-    if (cs.verticalAlign !== 'baseline') css += `vertical-align:${cs.verticalAlign};`
-    if (cs.order !== '0') css += `order:${cs.order};`
-    if (cs.alignSelf !== 'auto') css += `align-self:${cs.alignSelf};`
-    if (cs.justifySelf !== 'auto') css += `justify-self:${cs.justifySelf};`
-    const area = `${cs.gridRowStart} / ${cs.gridColumnStart} / ${cs.gridRowEnd} / ${cs.gridColumnEnd}`
-    if (area !== 'auto / auto / auto / auto') css += `grid-area:${area};`
-    husk.style.cssText = css
-  } else if (restyle) {
-    restyle(node, husk)
+function dressClipHusk(husk, node, clip, restyle) {
+  let fit = clip.fits?.get(node)
+  const css = fit ? fit.css : plainHuskCss(node)
+  if (css) husk.style.cssText = css
+  else if (restyle) restyle(node, husk)
+  // The layout is read after restyle, in the order a clip capture has always read it.
+  if (!fit) {
+    fit = { css, ...measureHusk(node, clip) }
+    clip.fits?.set(node, fit)
   }
-  const { width, height } = getUnscaledDimensions(node)
+  const { width, height } = fit
   if (width > 0) {
     husk.style.width = `${width}px`
     husk.style.minWidth = `${width}px`
@@ -543,17 +622,8 @@ function dressClipHusk(husk, node, restyle) {
   husk.style.visibility = 'hidden'
   // Do NOT add overflow:hidden: a BFC un-collapses margins, and 68 husks moved deep-scroll
   // Wikipedia +812px.
-  // An empty husk loses the child margins that collapsed through it (16px per Wikipedia
-  // <section>), so block-flow husks take the LIVE gap on both edges.
-  const parentDisplay = node.parentElement ? getStyle(node.parentElement).display : ''
-  if (!/flex|grid|table/.test(parentDisplay) && !cs.display.startsWith('inline') && cs.float === 'none' &&
-      (cs.position === 'static' || cs.position === 'relative')) {
-    const r = node.getBoundingClientRect()
-    const top = siblingGap(node, r, -1)
-    if (top !== null) husk.style.marginTop = `${top}px`
-    const bottom = siblingGap(node, r, 1)
-    if (bottom !== null) husk.style.marginBottom = `${bottom}px`
-  }
+  if (fit.top !== null) husk.style.marginTop = `${fit.top}px`
+  if (fit.bottom !== null) husk.style.marginBottom = `${fit.bottom}px`
   // offset* are border-box; content-box elements with padding/border would inflate
   husk.style.boxSizing = 'border-box'
 }

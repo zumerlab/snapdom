@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { snapdom } from '../src/index.js'
 import { prepareClone } from '../src/core/prepare.js'
 import { createContext } from '../src/core/context.js'
@@ -35,7 +35,7 @@ async function frostCopy(root) {
 
 describe('backdrop-filter copies', () => {
   let root
-  afterEach(() => root?.remove())
+  afterEach(() => { root?.remove(); vi.restoreAllMocks() })
 
   it('carry no copy of the author sheets', async () => {
     root = mountPage('backdrop-filter:blur(2px)')
@@ -92,6 +92,46 @@ describe('backdrop-filter copies', () => {
       if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) differing++
     }
     expect(differing).toBe(0)
+  })
+
+  it('read the layout of each box once for all the frosted elements', async () => {
+    // Every copy holds the 200 rows, and each frosted element culls them for its own window.
+    // The page does not change while the copies are trimmed, so they share the reads: 20 panels
+    // read about as much layout as one. Each read its own made 1,000 rows under 20 panels
+    // slower to capture than the uncut copies. The rows count, so they do not fold into one
+    // spacer: each husk measures its own size and the gaps to its siblings.
+    const reads = async (panels) => {
+      root = document.createElement('div')
+      root.style.cssText = 'position:relative;width:300px;font:14px/20px sans-serif'
+      root.innerHTML =
+        Array.from({ length: 200 }, (_, i) =>
+          `<div style="counter-increment:row;margin:4px 0"><b>${i}</b> <span>row</span></div>`).join('') +
+        Array.from({ length: panels }, (_, i) =>
+          `<div style="position:absolute;left:20px;top:${40 + i * 200}px;width:120px;height:40px;backdrop-filter:blur(4px)"></div>`).join('')
+      document.body.appendChild(root)
+      const { clone, nodeMap } = await prepareClone(root, createContext({}))
+      const spies = {
+        rect: vi.spyOn(Element.prototype, 'getBoundingClientRect'),
+        scrollWidth: vi.spyOn(Element.prototype, 'scrollWidth', 'get'),
+        scrollHeight: vi.spyOn(Element.prototype, 'scrollHeight', 'get'),
+        offsetWidth: vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get'),
+        offsetHeight: vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get'),
+      }
+      emulateBackdropFilters(root, clone, nodeMap)
+      const n = {}
+      for (const [k, spy] of Object.entries(spies)) {
+        n[k] = spy.mock.calls.length
+        spy.mockRestore()
+      }
+      root.remove()
+      return n
+    }
+    const one = await reads(1)
+    const twenty = await reads(20)
+    for (const k of Object.keys(one)) {
+      expect(one[k], k).toBeGreaterThan(150)
+      expect(twenty[k], k).toBeLessThan(one[k] * 1.5)
+    }
   })
 
   it('keep a prelude-less @scope sheet and empty the rest', async () => {
