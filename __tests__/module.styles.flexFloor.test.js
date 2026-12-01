@@ -1,5 +1,5 @@
-// A flex item's min-width floor depends on whether its row overflows, which belongs to the
-// row and the capture, not to the item's cached or shared style snapshot.
+// A flex item's min-width floor is its used width in this capture (#520, #581), which belongs
+// to the row and the capture, not to the item's cached or shared style snapshot.
 import { describe, it, expect, afterEach } from 'vitest'
 import { snapdom } from '../src/index.js'
 import { flushStyleInvalidations } from '../src/core/changes.js'
@@ -47,8 +47,8 @@ const ROW = (p) => `.${p}r{display:flex;width:200px;height:20px}` +
 
 describe('flex min-width floor', () => {
   it('twins: an X under an overflowing row keeps its 100px after two non-overflowing twins', async () => {
-    // Rows 1-2: X(100) + Y(50) in 200px, no overflow, floor 0px. Row 3: X(100) + Z(300),
-    // overflow, floor must be X's width. Live: X stays 100px, Z starts at x=100.
+    // Rows 1-2: X(100) + Y(50) in 200px, no overflow. Row 3: X(100) + Z(300), overflow.
+    // The floor must be X's width in every row. Live: X stays 100px, Z starts at x=100.
     const el = mount(
       '<div class="a1r"><div class="a1x"><i></i></div><div class="a1y"><i></i></div></div>'.repeat(2) +
       '<div class="a1r"><div class="a1x"><i></i></div><div class="a1z"><i></i></div></div>',
@@ -86,9 +86,9 @@ describe('flex min-width floor', () => {
   })
 
   it('recapture: X served from the cache after a sibling grows the row into overflow', async () => {
-    // Capture 1: X(100) + S(50), no overflow, X's floor 0px. Then S's grandchild grows to
-    // 300px (an attribute mutation that stamps S's subtree and ancestors, not X). X's box
-    // holds, so its snapshot is served; the floor must now be 100px.
+    // Capture 1: X(100) + S(50), no overflow. Then S's grandchild grows to 300px (an
+    // attribute mutation that stamps S's subtree and ancestors, not X). X's box holds, so its
+    // snapshot is served; the floor must still be 100px.
     const el = mount(
       '<div class="a4r"><div class="a4x"><i></i></div><div class="a4y"><span><b style="display:inline-block;width:50px;height:20px"></b></span></div></div>',
       ROW('a4') + '.a4y{white-space:nowrap;line-height:0}')

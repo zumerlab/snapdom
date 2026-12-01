@@ -752,46 +752,31 @@ function getSnapshot(el, preStyle = null, options = {}, shareInfo = null, sessio
 }
 
 /**
- * Whether the items of a flex container overflow it along its inline axis, once per pass.
- * Decides the min-width floor of its items (inlineAllStyles): an item of an overflowing row
- * keeps its used width, any other can shrink (#406). The differential path asks again for the
- * rows a change touched (diff.js).
- * @param {Element} parent - a flex container
- * @param {import('../core/session.js').ClonePass} session
- * @returns {boolean}
+ * The min-width floor of a flex item whose min-width is auto, from its used width `width`.
+ * An item of a horizontal flex row gets its used width. `auto` would let it grow with the
+ * clone's raster drift (a wider fallback font pushed its row past its end), and #406's `0`
+ * let it shrink below its content: a flex-basis:0 item took an equal share of its row, and in
+ * a wrapping row stayed on a line it does not fit (#581). The used width breaks and shares
+ * every row as the page did, and keeps an overflowing row's items at their width (#520).
+ * In a wrapping row the floor is one layout unit less (1/60px, Gecko's; Blink and WebKit use
+ * 1/64px): each used width can be rounded up by one, and six flex:1 items of a 100px row,
+ * 16.671875px each in Blink, no longer fit on one line at that width.
+ * Grid items, items of a column and scroll containers keep min-width:auto: ''.
+ * inlineAllStyles writes it, and the differential path compares it with the live box (diff.js).
+ * Pinned by __tests__/snapdom.issue581.test.js, module.styles.flexFloor.test.js and
+ * core.capture.diff.flexFloor.test.js.
+ * @param {Element} el - a flex or grid item
+ * @param {CSSStyleDeclaration} cs - its computed style
+ * @param {string} width - its used width, in px
+ * @returns {string}
  */
-export function flexRowOverflows(parent, session) {
-  const floors = session.flexOverflow || (session.flexOverflow = new WeakMap())
-  let overflow = floors.get(parent)
-  if (overflow === undefined) {
-    overflow = parent.scrollWidth > parent.clientWidth
-    if (!overflow) {
-      // scrollWidth/clientWidth are integers. Sum used, untransformed boxes once
-      // per container to retain fractional overflow too, without per-item reflows.
-      const ps = getStyle(parent)
-      const px = p => parseFloat(ps.getPropertyValue(p)) || 0
-      const available = px('width') - (ps.boxSizing === 'border-box'
-        ? px('padding-left') + px('padding-right') + px('border-left-width') + px('border-right-width') : 0)
-      const horizontal = ps.flexDirection.startsWith('row') === (ps.writingMode === 'horizontal-tb')
-      const row = horizontal && ps.flexWrap === 'nowrap'
-      let used = 0, count = 0
-      for (const child of parent.children) {
-        if (!session.styleCache.has(child)) session.styleCache.set(child, getComputedStyle(child))
-        const cs = session.styleCache.get(child)
-        if (cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed') continue
-        const n = p => parseFloat(cs.getPropertyValue(p)) || 0
-        const width = n('width') + n('margin-left') + n('margin-right') + (cs.boxSizing === 'border-box'
-          ? 0 : n('padding-left') + n('padding-right') + n('border-left-width') + n('border-right-width'))
-        used = row ? used + width : Math.max(used, width)
-        count++
-      }
-      // Used flex tracks can round up by one layout unit each (1/60px in
-      // Gecko, 1/64px in Blink/WebKit). That alone is not content overflow.
-      overflow = used + (row ? Math.max(0, count - 1) * px('column-gap') : 0) > available + count / 60
-    }
-    floors.set(parent, overflow)
-  }
-  return overflow
+export function flexItemFloor(el, cs, width) {
+  const ox = cs.getPropertyValue('overflow-x')
+  const ps = el.parentElement && getStyle(el.parentElement)
+  if ((ox !== 'visible' && ox !== 'clip') || !ps || !ps.display.includes('flex') ||
+      ps.flexDirection.startsWith('row') !== (ps.writingMode === 'horizontal-tb')) return ''
+  const w = parseFloat(width)
+  return ps.flexWrap !== 'nowrap' && w > 0 ? `${Math.max(0, w - 1 / 60).toFixed(3)}px` : width
 }
 
 /** Turns whatever inlineAllStyles was given into `{ session, options }`: a ready ctx
@@ -998,26 +983,9 @@ export function inlineAllStyles(source, clone, sessionOrCtx, opts) {
 
   freezeOneLine(source, clone, snap, flexItem, session)
 
-  // #406: foreignObject may resolve min-width:auto differently for flex/grid items, and a
-  // blanket *{min-width:0} breaks inline-flex+gap. The floor goes into the key, never `snap`,
-  // which outlives the capture and is shared with twins: there an item kept the floor of the
-  // first twin read, or of the capture before its row overflowed.
-  // Pinned by __tests__/module.styles.flexFloor.test.js.
-  let floor = ''
-  if (flexItem) {
-    const mw = pre.getPropertyValue('min-width')
-    if (!mw || mw === 'auto' || mw === '0px') {
-      floor = '0px'
-      const ox = pre.getPropertyValue('overflow-x')
-      const parent = source.parentElement
-      if (mw === 'auto' && (ox === 'visible' || ox === 'clip') && parent &&
-          getStyle(parent).display.includes('flex')) {
-        const overflow = flexRowOverflows(parent, session)
-        if (overflow) floor = snap.width
-      }
-      if (snap['min-width'] === floor) floor = ''
-    }
-  }
+  // The floor goes into the key, never `snap`, which outlives the capture and is shared with
+  // twins: there an item kept the floor of the first twin read.
+  const floor = flexItem && pre.getPropertyValue('min-width') === 'auto' ? flexItemFloor(source, pre, snap.width) : ''
 
   // Only soften-eligible boxes (inline-sized, table, inline) key on content and flex-item
   // state; every other node skips that bookkeeping, so the hot path stays untouched.

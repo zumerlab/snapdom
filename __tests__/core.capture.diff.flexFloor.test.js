@@ -1,6 +1,6 @@
-// A flex item's min-width floor follows whether its row overflows. On a differential frame
-// only the box that changed drifts, so the row is asked again and its other items re-read:
-// they keep their width when the row starts to overflow and may shrink again when it stops.
+// A flex item's min-width floor is its used width. On a differential frame a sibling that
+// changed the row moves the item's width, so the item drifts and is read again: it keeps its
+// width when the row starts to overflow and may shrink again when it stops.
 import { describe, it, expect, afterEach } from 'vitest'
 import { snapdom } from '../src/index.js'
 import { __diffStats } from '../src/core/diff.js'
@@ -40,4 +40,24 @@ describe('differential frame and the flex floor', () => {
       expect(await blueStart(host, { burst: false })).toBe(live)
     })
   }
+})
+
+describe('differential frame and the floor of a wrapping row', () => {
+  it('fractional items of a wrapping row do not drift on a frame that leaves them alone', async () => {
+    // In a wrapping row the floor is a layout unit under the used width; the reconcile must
+    // compare it the same way, or each item is read again on every frame.
+    host = document.createElement('div')
+    host.style.cssText = 'position:absolute;left:0;top:0;width:300px;background:#fff'
+    host.innerHTML = '<div style="display:flex;flex-wrap:wrap;width:100px">' +
+      '<div style="flex:1 1 0%;height:10px;background:rgb(255,0,0)"></div>'.repeat(6) + '</div>' +
+      '<div style="height:10px"><i style="display:block;width:50px;height:10px"></i></div>'
+    document.body.appendChild(host)
+    for (let i = 0; i < 3; i++) await snapdom(host, { scale: 1, dpr: 1, embedFonts: false })
+    host.querySelector('i').style.width = '80px'
+    const { attempts, served, reconciled } = __diffStats
+    await snapdom(host, { scale: 1, dpr: 1, embedFonts: false })
+    expect(__diffStats.attempts).toBe(attempts + 1)
+    expect(__diffStats.served).toBe(served + 1)
+    expect(__diffStats.reconciled).toBe(reconciled)
+  })
 })

@@ -1,6 +1,6 @@
 // #520: flex items with min-width:auto stop shrinking at their content. When the flex
 // container already overflows on the live page, the #406 `min-width:0` let the clone squeeze
-// the items into the box. The floor is pinned to the live used width only in that case.
+// the items into the box. The floor is the live used width, in that row as in any other (#581).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { snapdom } from '../src/index'
 
@@ -44,14 +44,16 @@ describe('#520 overflowing flex items keep their live width', () => {
     })
   })
 
-  it('keeps flex items shrinkable (no numeric floor) when the container does not overflow', async () => {
+  it('pins min-width to the live width when the container does not overflow too (#581)', async () => {
     style.textContent = '.f520{display:flex;width:40em;font:16px monospace}'
     host.innerHTML = '<div class="f520"><span class="it">a</span><span class="it">b</span></div>'
     const root = host.querySelector('.f520')
+    expect(root.scrollWidth).toBe(root.clientWidth)
     const svg = svgOf(await snapdom.toRaw(root))
-    for (let i = 0; i < 2; i++) {
+    ;[...root.children].forEach((el, i) => {
       const mw = minWidthOf(ruleForNth(svg, 'it', i))
-      expect(mw === null || mw === 0).toBe(true)
-    }
+      expect(mw).not.toBeNull()
+      expect(Math.abs(mw - parseFloat(getComputedStyle(el).width))).toBeLessThan(0.01)
+    })
   })
 })
