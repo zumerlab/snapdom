@@ -77,7 +77,8 @@ const animationSources = new WeakMap()
 /**
  * Memoization engages on an element's FIRST capture, with no threshold (removed 2026-09-04).
  * What bounds it is this cap on live memos: past it the least recently served one is torn
- * down (disposeState) and its element captures fresh.
+ * down (disposeState) and its element captures fresh. A memo whose root left the page goes
+ * at the next touchMemo, without waiting for the cap.
  * Pinned by __tests__/core.burst.firstCapture.test.js.
  */
 const MAX_LIVE_MEMOS = 64
@@ -123,8 +124,18 @@ function geometrySignature(element) {
   return values.join('|')
 }
 
+/**
+ * Bump the element's memo to the back of the LRU. First drop every other memo whose root has
+ * left the page: it can serve nothing, and it holds the root, its clone and its observers.
+ * A root that comes back captures fresh, as an evicted one does. At most MAX_LIVE_MEMOS
+ * property reads; `isConnected` follows shadow hosts. Pinned by
+ * __tests__/core.burst.detachedRoot.test.js.
+ */
 function touchMemo(element, state) {
   if (state.disposed) return
+  for (const [el, st] of liveMemos) {
+    if (el !== element && !el.isConnected) disposeState(el, st)
+  }
   liveMemos.delete(element)
   liveMemos.set(element, state)
   if (liveMemos.size <= MAX_LIVE_MEMOS) return
