@@ -111,7 +111,7 @@ await result.download({ format: 'jpg', filename: 'card' });
 npm i @zumer/snapdom@latest @zumer/snapdom-plugins@latest
 ```
 
-所有插件包都要求 SnapDOM 3.4.0 或更高的 3.x 版本。`@zumer/snapdom-plugins` 5.x 是包含十一个小插件的工具箱；PDF、Vector 和 Stream 是独立的包：`@zumer/snapdom-pdf`、`@zumer/snapdom-vector` 和 `@zumer/snapdom-stream`。全部采用 MIT 许可证，源码位于 `packages/`。
+工具箱要求 SnapDOM 3.9.0 或更高的 3.x 版本，Stream 要求 3.4.0，PDF 和 Vector 要求 3.8.3。`@zumer/snapdom-plugins` 5.x 是包含十一个小插件的工具箱；PDF、Vector 和 Stream 是独立的包：`@zumer/snapdom-pdf`、`@zumer/snapdom-vector` 和 `@zumer/snapdom-stream`。全部采用 MIT 许可证，源码位于 `packages/`。
 
 也可以在浏览器中加载：
 
