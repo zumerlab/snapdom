@@ -134,7 +134,13 @@ function probeSvgShadowSupport() {
   return _svgShadowProbe
 }
 
-/** Negates the 2nd top-level px length (the Y offset) of each shadow layer. */
+/**
+ * Negates the 2nd top-level length (the Y offset) of each shadow layer. A length is counted
+ * with any unit or none: the clone keeps a `style` attribute as its author wrote it, and
+ * counting only `px` took the spread of `inset 0 0 6px 2px` for the offset and left
+ * `0 6px 0` flipped (#597). The sign is flipped as text, so the unit stays.
+ * Pinned by __tests__/exporter.safariShadows.unitless.test.js.
+ */
 function negateShadowY(value) {
   const layers = []
   let depth = 0, start = 0
@@ -152,10 +158,11 @@ function negateShadowY(value) {
       if (ch === '(') d++
       else if (ch === ')') d = Math.max(0, d - 1)
       if (d === 0 && (i === 0 || seg[i - 1] === ' ')) {
-        const m = /^-?\d*\.?\d+px/.exec(seg.slice(i))
+        const m = /^[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?[a-z]*(?= |$)/i.exec(seg.slice(i))
         if (m) {
           count++
-          out += count === 2 ? `${-parseFloat(m[0])}px` : m[0]
+          const flipped = m[0][0] === '-' ? m[0].slice(1) : `-${m[0].replace(/^\+/, '')}`
+          out += count === 2 && parseFloat(m[0]) !== 0 ? flipped : m[0]
           i += m[0].length
           continue
         }
@@ -194,8 +201,8 @@ export function rewriteSvgShadowOffsets(svgText, includeBoxShadow) {
  * @returns {Promise<{svg: string, naturalOnly: boolean}>}
  */
 export async function fixSafariShadows(svg) {
-  // Real shadows carry px lengths; `text-shadow:none` defaults must not match.
-  const hasShadows = /(?:box-shadow|text-shadow)\s*:[^;"}]*px/i.test(svg)
+  // Real shadows carry lengths; `text-shadow:none` defaults must not match.
+  const hasShadows = /(?:box-shadow|text-shadow)\s*:[^;"}]*\d/i.test(svg)
   if (!hasShadows) return { svg, naturalOnly: false }
   const { native, flippedY } = await probeSvgShadowSupport()
   try {
