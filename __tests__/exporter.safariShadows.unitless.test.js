@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { snapdom } from '../src/index.js'
 import { rewriteSvgShadowOffsets } from '../src/exporters/safariShadows.js'
 import { isSafari } from '../src/utils/browser.js'
+import { page } from 'vitest/browser'
 
 const negate = (value) => /box-shadow:([^"]*)"/.exec(rewriteSvgShadowOffsets(`<div style="box-shadow:${value}"></div>`, true))[1]
 
@@ -50,4 +51,40 @@ describe.skipIf(!isSafari())('a shadow written with a unitless 0 in the style at
     expect(Math.abs(unitless - px)).toBeLessThanOrEqual(2)
     expect(unitless).toBeGreaterThan(150)
   })
+})
+
+// Shown as an <img>, WebKit paints a capture's shadows where they are written: only the canvas
+// draw flips them. toImg negated them like toCanvas, so at any scale but 1 the shadow of a
+// displayed image sat above the box (#597). Read from the page's own screenshot.
+describe.skipIf(!isSafari())('a scaled toImg shown on the page', () => {
+  let root, img
+  afterEach(() => { root?.remove(); img?.remove() })
+
+  for (const [name, style] of [
+    ['box-shadow', 'width:140px;height:60px;background:rgb(68,102,136);box-shadow:0px 6px 0px rgb(255,255,255)'],
+    ['text-shadow', 'width:140px;height:30px;padding-top:15px;font:30px/30px Arial;color:rgb(17,34,51);text-shadow:0 30px 0 rgb(255,255,255);white-space:nowrap'],
+  ]) {
+    it(`keeps a ${name} below`, async () => {
+      root = document.createElement('div')
+      root.style.cssText = 'display:flex;width:200px;height:110px;background:rgb(17,34,51)'
+      root.innerHTML = `<div style="margin:25px 25px 0;${style}">${name === 'text-shadow' ? '\u2588\u2588\u2588\u2588\u2588' : ''}</div>`
+      document.body.appendChild(root)
+      img = await snapdom.toImg(root, { dpr: 1, scale: 2, embedFonts: false, cache: 'disabled' })
+      img.style.display = 'block'
+      document.body.appendChild(img)
+      const shot = await page.screenshot({ element: img, base64: true })
+      const live = new Image()
+      live.src = 'data:image/png;base64,' + shot.base64
+      await live.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = 200
+      canvas.height = 110
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(live, 0, 0, 200, 110)
+      const red = (x, y) => ctx.getImageData(x, y, 1, 1).data[0]
+      // The box (or the text) ends at y = 85: its shadow is under it, and nothing is above it.
+      expect(red(95, 88)).toBeGreaterThan(240)
+      expect(red(95, 22)).toBeLessThan(40)
+    })
+  }
 })

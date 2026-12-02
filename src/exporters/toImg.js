@@ -2,8 +2,8 @@
  * The image exporter: a capture's data URL as a sized <img>. Also exported as `toSvg`.
  *
  * The output is the capture's own svg, sized. On WebKit a scaled svg-as-image corrupts
- * shadows, so the svg text gets toCanvas's shadow rewrite and is sized to the display size;
- * a PNG raster steps in only when that fails.
+ * shadows, so the svg text gets toCanvas's shadow rewrite, without the Y negation a canvas
+ * draw needs, and is sized to the display size; a PNG raster steps in only when that fails.
  * @module exporters/toImg
  */
 import { isSafari, debugWarn } from '../utils'
@@ -33,9 +33,10 @@ export async function toImg(url, options, env = {}) {
   const wantsScale = (Number.isFinite(scale) && scale !== 1) || hasW || hasH
   if (isSafari() && wantsScale) {
     // Stay VECTOR: WebKit's quirks at a non-natural scale are shadow quirks, so fix those in
-    // the svg text and size the svg itself to the display size.
+    // the svg text and size the svg itself to the display size. The image is for showing, so
+    // the shadows keep their Y offset (fixSafariShadows, `shown`).
     try {
-      const { svg } = await fixSafariShadows(decodeSvgFromDataURL(url))
+      const { svg } = await fixSafariShadows(decodeSvgFromDataURL(url), true)
       const head = (svg.match(/<svg\b[^>]*>/i) || [])[0] || ''
       const natW = parseFloat((head.match(/\bwidth="([\d.]+)/i) || [])[1])
       const natH = parseFloat((head.match(/\bheight="([\d.]+)/i) || [])[1])

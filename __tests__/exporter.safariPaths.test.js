@@ -46,22 +46,8 @@ describe('Safari toSvg stays vector', () => {
     expect(img.naturalWidth).toBe(100)
     expect(img.naturalHeight).toBeGreaterThan(0)
   })
-
-  it('shadow keeps its live orientation (below the box) in the scaled vector output', async () => {
-    const el = makeShadowEl()
-    const res = await snapdom(el, { outerShadows: true })
-    const img = await res.toSvg({ scale: 2 })
-    const c = document.createElement('canvas')
-    c.width = img.naturalWidth
-    c.height = img.naturalHeight
-    const ctx = c.getContext('2d', { willReadFrequently: true })
-    ctx.drawImage(img, 0, 0)
-    const midX = Math.floor(c.width / 2)
-    const below = ctx.getImageData(midX, Math.floor(c.height * 0.78), 1, 1).data
-    const above = ctx.getImageData(midX, Math.floor(c.height * 0.12), 1, 1).data
-    expect(below[2]).toBeGreaterThan(200) // blue shadow below the box
-    expect(above[3]).toBe(0)              // nothing above it
-  })
+  // Where the shadow of a shown image sits is read from the page's screenshot in
+  // exporter.safariShadows.unitless.test.js: drawn into a canvas, WebKit flips it.
 })
 
 describe('Safari verified draw (no pre-capture warmup)', () => {

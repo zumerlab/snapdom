@@ -198,9 +198,14 @@ export function rewriteSvgShadowOffsets(svgText, includeBoxShadow) {
  * which WebKit rasterizes right only at the svg's natural size (any other scale corrupts their
  * offsets or drops blurred ones), so the caller must draw 1:1 and resample the raster.
  * @param {string} svg - decoded svg text
+ * @param {boolean} [shown] - the svg will be shown as an <img>, not drawn into a canvas. WebKit
+ *   flips the Y offset only in the canvas draw: shown on the page, a capture's shadows sit
+ *   where they are written, so the negation put them on the wrong side (#597: toImg at
+ *   scale 2, a box-shadow above for below, in Safari 26.3.1, in 27.0.1 from a screen capture,
+ *   and in Playwright's WebKit 26.0). Pinned by __tests__/exporter.safariShadows.unitless.test.js.
  * @returns {Promise<{svg: string, naturalOnly: boolean}>}
  */
-export async function fixSafariShadows(svg) {
+export async function fixSafariShadows(svg, shown = false) {
   // Real shadows carry lengths; `text-shadow:none` defaults must not match.
   const hasShadows = /(?:box-shadow|text-shadow)\s*:[^;"}]*\d/i.test(svg)
   if (!hasShadows) return { svg, naturalOnly: false }
@@ -210,7 +215,7 @@ export async function fixSafariShadows(svg) {
     // No native box-shadow: emulate via drop-shadow (correct Y, blur halved from ~2x).
     if (!native) out = rewriteSvgBoxShadowToDropShadow(out)
     // Flipped Y: pre-negate box-shadow (only while still native) and text-shadow.
-    if (flippedY) out = rewriteSvgShadowOffsets(out, native)
+    if (flippedY && !shown) out = rewriteSvgShadowOffsets(out, native)
     return { svg: out, naturalOnly: true }
   } catch {
     return { svg, naturalOnly: true }
