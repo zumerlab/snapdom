@@ -27,6 +27,7 @@ export const NO_DEFAULTS_TAGS = new Set([
 ])
 
 import { cache } from '../core/cache'
+import { isFirefox, isSafari } from './browser.js'
 import { ALWAYS_PROPS, CHROME_PROP } from '../modules/styleScan'
 import { isInternalNode, markInternalNode } from './ownership.js'
 
@@ -358,6 +359,41 @@ export function isRedundantLogicalProp(prop, styles) {
 // once in total (#491).
 export const SIZE_EPSILON = 0.001
 
+/** A fractional px track of a resolved track list, between spaces (line names are bracketed
+ *  idents, which cannot hold an unescaped dot). */
+const FRACTIONAL_TRACK_RE = /(^| )(\d+\.\d+)px(?= |$)/g
+
+/** Whether a property is a grid track list (`grid-template-rows`/`-columns`), frozen through
+ *  nudgeTrackList. */
+export function isTrackListProp(prop) {
+  return prop === 'grid-template-rows' || prop === 'grid-template-columns'
+}
+
+/**
+ * A resolved `grid-template-rows`/`-columns` with each fractional px track nudged up past what
+ * printing it lost. Every engine prints a track at 6 significant digits, so it can be up to half
+ * the last printed digit under the used size: 1/2000px for a 38.3906px row, but 1/200px for a
+ * 1234.45px one. What that costs depends on how the engine parses the length back:
+ * - Blink floors it onto its 1/64px grid, so SIZE_EPSILON alone left a 4-digit track 1/64px
+ *   short. There the nudge is the larger of the two below 10000px, where it stays under 1/64px.
+ *   From 10000px a printed digit is wider than a 1/64px step, so no nudge recovers the size and
+ *   a larger one would push the track a few steps past it: those keep SIZE_EPSILON.
+ * - Gecko rounds it to the nearest 1/60px, which absorbs the print loss: the larger nudge
+ *   pushed about a third of its 4-digit tracks one step past their size (1234.0166 laid out
+ *   as 1234.0333). WebKit keeps its tracks either way. Both keep SIZE_EPSILON.
+ * Line names are written as they are; the tracks between them are nudged.
+ * @param {string} value - e.g. "700.797px 467.203px" or "[a] 38.3906px [b]"
+ * @returns {string}
+ */
+export function nudgeTrackList(value) {
+  const floorsTo64 = !isFirefox() && !isSafari()
+  return value.replace(FRACTIONAL_TRACK_RE, (_, lead, n) => {
+    const track = parseFloat(n)
+    const printLoss = floorsTo64 && track < 10000 ? 5 * 10 ** (Math.floor(Math.log10(track)) - 6) : 0
+    return `${lead}${(track + Math.max(SIZE_EPSILON, printLoss)).toFixed(3)}px`
+  })
+}
+
 /**
  * Whether getStyleKey softens the width for this tag/display (inline-sized text tags, the table
  * box tree, or any real inline box; never replaced elements). Exposed so the caller can skip the
@@ -405,7 +441,8 @@ export function softenNeedsAutoWidth(tagName, snapshot, isFlexItem) {
  *  in keyOrder. One lookup per property in place of two Map reads, two Set reads and four
  *  comparisons, and no sort: each entry is written at its place. On the 1,400-node deep tree
  *  the key went from 9.5 to 6.5 ms a capture (3.7.6, behind a signature cache: 6.7). */
-const IGNORED = 1, LOGICAL = 2, HARD_WIDTH = 4, MIN_WIDTH = 8, HEIGHT = 16, WIDTH = 32, KIND = 63
+const IGNORED = 1, LOGICAL = 2, HARD_WIDTH = 4, MIN_WIDTH = 8, HEIGHT = 16, WIDTH = 32, TRACKS = 64, KIND = 127
+const KIND_BITS = 7
 const propKinds = new Map()
 /** Every property name seen, in the order `name:value` strings sort in. */
 const keyOrder = []
@@ -414,14 +451,15 @@ const slots = []
 function propKind(prop) {
   propKinds.set(prop, (shouldIgnoreProp(prop) ? IGNORED : 0) | (LOGICAL_TO_PHYSICAL.has(prop) ? LOGICAL : 0) |
     (HARD_WIDTH_PROPS.has(prop) ? HARD_WIDTH : 0) | (MIN_WIDTH_PROPS.has(prop) ? MIN_WIDTH : 0) |
-    (prop === 'height' || prop === 'block-size' ? HEIGHT : 0) | (prop === 'width' || prop === 'inline-size' ? WIDTH : 0))
+    (prop === 'height' || prop === 'block-size' ? HEIGHT : 0) | (prop === 'width' || prop === 'inline-size' ? WIDTH : 0) |
+    (isTrackListProp(prop) ? TRACKS : 0))
   keyOrder.push(prop)
   return propKinds.get(prop)
 }
 /** Write an entry at its property's place; a second one for the same property sorts beside it. */
 function slot(kind, entry) {
-  const had = slots[kind >> 6]
-  slots[kind >> 6] = had === undefined ? entry : had < entry ? had + ';' + entry : entry + ';' + had
+  const had = slots[kind >> KIND_BITS]
+  slots[kind >> KIND_BITS] = had === undefined ? entry : had < entry ? had + ';' + entry : entry + ';' + had
 }
 
 /**
@@ -482,7 +520,7 @@ export function getStyleKey(snapshot, tagName, sizedByContent = true, isFlexItem
     if (kind === undefined) propKinds.set(prop, kind = propKind(prop))
     if ((kind & KIND) === 0) {
       const value = snapshot[prop]
-      if (value && value !== defaultOf(prop)) slots[kind >> 6] = `${prop}:${value}`
+      if (value && value !== defaultOf(prop)) slots[kind >> KIND_BITS] = `${prop}:${value}`
       continue
     }
     if (kind & IGNORED) continue
@@ -515,6 +553,14 @@ export function getStyleKey(snapshot, tagName, sizedByContent = true, isFlexItem
           continue
         }
       }
+      // A grid's resolved track list is its used track sizes, printed and floored the same way:
+      // a 226.78125px row read "226.781px", and an `align-items: end` heading sat 1/64px up in
+      // it and painted a pixel high on a real page. Each fractional track gets the same nudge.
+      // Pinned by __tests__/snapdom.frozenGridTrackPrecision.test.js.
+      if (kind & TRACKS) {
+        slot(kind, `${prop}:${nudgeTrackList(value)}`)
+        continue
+      }
       slot(kind, `${prop}:${value}`)
     }
   }
@@ -533,7 +579,7 @@ export function getStyleKey(snapshot, tagName, sizedByContent = true, isFlexItem
   }
   if (keyOrder.length !== known) {
     keyOrder.sort((x, y) => x + ':' < y + ':' ? -1 : 1)
-    for (let i = 0; i < keyOrder.length; i++) propKinds.set(keyOrder[i], propKinds.get(keyOrder[i]) & KIND | i << 6)
+    for (let i = 0; i < keyOrder.length; i++) propKinds.set(keyOrder[i], propKinds.get(keyOrder[i]) & KIND | i << KIND_BITS)
     return getStyleKey(snapshot, tagName, sizedByContent, isFlexItem, floor, universe)
   }
   return entries.join(';')

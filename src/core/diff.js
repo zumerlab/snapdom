@@ -25,7 +25,7 @@ import { inlineAllStyles, flexRowOverflows, marginsHold, sizeHolds } from '../mo
 import { universeFor, stylesLeakAcrossSubtrees } from '../modules/authorStyles.js'
 import { ONE_LINE_PROP } from '../modules/styleFreeze.js'
 import { generateCSSClasses } from '../utils/index.js'
-import { SIZE_EPSILON } from '../utils/css.js'
+import { SIZE_EPSILON, nudgeTrackList, isTrackListProp } from '../utils/css.js'
 import { resolveBlobUrlsInTree } from '../utils/clone.helpers.js'
 import { sanitizeCloneForXHTML, neutralizeRootMarginCollapse } from '../utils/capture.helpers.js'
 import { hasImpureRenderPlugins } from './plugins.js'
@@ -94,8 +94,8 @@ function subtreeUsesBackdropFilter(root, universe) {
 const FROZEN_LENGTH_EPS = 2 * SIZE_EPSILON
 function sameFrozenLength(live, frozen) {
   if (live === frozen) return true
-  // A track list holds several lengths: compared as written.
-  if (!live.endsWith('px') || !frozen.endsWith('px') || frozen.includes(' ')) return false
+  // A track list holds several lengths: compared as written, never by its first number.
+  if (!live.endsWith('px') || !frozen.endsWith('px') || live.includes(' ') || frozen.includes(' ')) return false
   const a = parseFloat(live), b = parseFloat(frozen)
   return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= FROZEN_LENGTH_EPS
 }
@@ -391,6 +391,12 @@ async function diffCapture(element, state, context, animated) {
             .reduce((n, prop) => n + (parseFloat(cs.getPropertyValue(prop)) || 0), 0)
         }
         live = `${width}px`
+      }
+      // A track list is frozen with each fractional track nudged (nudgeTrackList): the live one,
+      // nudged the same way, is what an unchanged grid froze.
+      if (isTrackListProp(p)) {
+        if (nudgeTrackList(live) !== frozen[p]) { drifted = true; break }
+        continue
       }
       if (!sameFrozenLength(live, frozen[p])) { drifted = true; break }
     }
