@@ -97,3 +97,29 @@ describe('a right-to-left body capture', () => {
     expect([...canvas.getContext('2d').getImageData(10, 30, 1, 1).data]).toEqual([244, 241, 234, 255])
   })
 })
+
+// A 1000px row in an 800px window: the page scrolls left to reach its far end (#596).
+describe('a right-to-left page wider than the window', () => {
+  const capture = async (htmlDir, bodyDir, target) => {
+    frame = document.createElement('iframe')
+    frame.style.cssText = 'width:800px;height:300px;border:0'
+    frame.srcdoc = `<!doctype html><html${htmlDir}><head><style>body{margin:0}.r{display:flex;justify-content:space-between;width:1000px;height:60px;background:rgb(204,204,204)}` +
+      `.r i{width:50px}</style></head><body${bodyDir}><div class="r"><i style="background:rgb(200,40,40)"></i><i style="background:rgb(50,110,210)"></i></div></body></html>`
+    await new Promise(resolve => { frame.onload = resolve; document.body.appendChild(frame) })
+    const doc = frame.contentDocument
+    const canvas = await snapdom.toCanvas(target === 'html' ? doc.documentElement : doc.body, { dpr: 1, embedFonts: false, cache: 'disabled' })
+    const px = (x) => [...canvas.getContext('2d').getImageData(x, 30, 1, 1).data]
+    return { width: canvas.width, far: px(10), near: px(canvas.width - 10) }
+  }
+
+  for (const [name, htmlDir, bodyDir] of [['<html dir="rtl">', ' dir="rtl"', ''], ['<body dir="rtl"> alone', '', ' dir="rtl"']]) {
+    for (const target of ['html', 'body']) {
+      it(`${name}: a capture of ${target} holds both ends of the row`, async () => {
+        const { width, far, near } = await capture(htmlDir, bodyDir, target)
+        expect(width).toBe(1000)
+        expect(far).toEqual([50, 110, 210, 255])
+        expect(near).toEqual([200, 40, 40, 255])
+      })
+    }
+  }
+})

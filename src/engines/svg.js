@@ -287,8 +287,12 @@ export async function composeAndSerialize(state, ex) {
     // Document extents count the body's margins, an empty band at the bottom; bodyExtent keeps
     // only real overflow.
     const isBody = state.element === elDoc.body
-    // A right-to-left page overflows to the left, so its extra width becomes left bleed.
-    const rtl = isBody && getStyle(elDoc.documentElement).direction === 'rtl'
+    // A right-to-left page overflows to the left, so its extra width becomes left bleed. The
+    // page takes its direction from a rendered <body>, not from <html> (CSS Writing Modes 3,
+    // principal writing mode): `dir="rtl"` on the body alone scrolls left in all three
+    // engines (#596). Pinned by __tests__/snapdom.rtl.test.js.
+    const bodyCs = elDoc.body && getStyle(elDoc.body)
+    const rtl = getStyle(bodyCs && bodyCs.display !== 'none' ? elDoc.body : elDoc.documentElement).direction === 'rtl'
     const growW = (v) => {
       if (!(v > 0)) return
       if (rtl) rtlSpill = Math.max(rtlSpill, limitDecimals(v - rect.width))
