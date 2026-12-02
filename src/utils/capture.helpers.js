@@ -197,23 +197,27 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     const hasTransform = !!(baseT || ind.rotate !== '0deg' || ind.scale || ind.translate)
     const M = hasTransform ? composeResidual2D(baseT, ind) : null
     const identityLinear = !M || !M.is2D || (M.a === 1 && M.b === 0 && M.c === 0 && M.d === 1)
-    let w = r.width, h = r.height
+    // Under `zoom` the rects are in window pixels, while the clone root renders without its
+    // own zoom (neutralizeRootZoom) and a box writes its lengths in its own pixels. So every
+    // rect length is divided by the box's zoom, and a box hoisted out of its zoomed ancestors
+    // takes their zoom with it (#595: on `html { zoom: 1.25 }` scrolled by 1500px, a fixed
+    // header was drawn 300px low and 60px tall for 48). WebKit has no currentCSSZoom and
+    // reports these rects in the root's pixels already.
+    const zoom = orig.currentCSSZoom || 1
+    const rootZoom = root.currentCSSZoom || 1
+    let w = r.width / zoom, h = r.height / zoom
     if (!identityLinear) {
       w = /** @type {HTMLElement} */ (orig).offsetWidth || r.width
       h = /** @type {HTMLElement} */ (orig).offsetHeight || r.height
     }
     const inShadow = orig.getRootNode && isShadowRoot(orig.getRootNode())
-    let baseR = rootR, baseBL = root.clientLeft || 0, baseBT = root.clientTop || 0
-    if (inShadow) {
-      const cb = findCBAncestor(orig, root)
-      if (cb) {
-        baseR = cb.getBoundingClientRect()
-        baseBL = cb.clientLeft || 0
-        baseBT = cb.clientTop || 0
-      }
-    }
-    let left = r.left - baseR.left - baseBL
-    let top = r.top - baseR.top - baseBT
+    let base = root
+    if (inShadow) base = findCBAncestor(orig, root) || root
+    const baseR = base === root ? rootR : base.getBoundingClientRect()
+    // clientLeft/clientTop are in the base's own pixels.
+    const baseZoom = (base.currentCSSZoom || 1) / zoom
+    let left = (r.left - baseR.left) / zoom - (base.clientLeft || 0) * baseZoom
+    let top = (r.top - baseR.top) / zoom - (base.clientTop || 0) * baseZoom
     // gBCR left/top already include the transform the clone keeps in its class (the
     // translateX(-50%) centering pattern would apply twice): zero the translation, and shift
     // by the residual matrix's bbox when rotation, scale or skew remain.
@@ -249,9 +253,10 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     // Chromium 148/149 raster bug: an absolute box EXACTLY on the output window edge makes a
     // LATER positioned sibling vanish, and a stuck sticky sits exactly there. Nudge it 1px
     // outside (clipped away) to break the coincidence.
+    const hoistZoom = zoom / rootZoom
     if (edge) {
-      if (Math.abs(top - edge.y) < 0.5) { top -= 1; boxH += 1 }
-      if (Math.abs(left - edge.x) < 0.5) { left -= 1; boxW += 1 }
+      if (Math.abs(top * hoistZoom - edge.y) < 0.5) { top -= 1; boxH += 1 }
+      if (Math.abs(left * hoistZoom - edge.x) < 0.5) { left -= 1; boxW += 1 }
     }
     cloneEl.style.position = 'absolute'
     cloneEl.style.left = `${left}px`
@@ -263,7 +268,10 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     cloneEl.style.height = `${boxH}px`
     // offset* are border-box; content-box elements with padding/border would inflate
     cloneEl.style.boxSizing = 'border-box'
-    if (!inShadow) hoisted.push(cloneEl)
+    if (!inShadow) {
+      if (orig.currentCSSZoom && hoistZoom !== (parseFloat(cs.zoom) || 1)) cloneEl.style.zoom = String(hoistZoom)
+      hoisted.push(cloneEl)
+    }
   }
   for (const el of hoisted) cloneRoot.appendChild(el)
 }
