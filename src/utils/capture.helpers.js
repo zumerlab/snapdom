@@ -375,6 +375,9 @@ function firstInFlowBlockChild(el, side) {
  * clone (inside an `all:initial` wrapper) keeps them and clips the far edge, so the chain from
  * each open edge is zeroed on the CLONE. Returns the zeroed source elements (top, `null`,
  * bottom), source-only so diff.js can compare the live list with the retained capture's.
+ * For `<html>`, which keeps its margins inside it, it zeroes nothing: it writes
+ * `display: flow-root` on the clone (unless `<html>` already forms a block formatting context)
+ * and returns `[]`.
  * Pinned by __tests__/utils.capture.helpers.test.js, __tests__/core.clip.test.js and
  * __tests__/core.capture.diff.collapseChain.test.js.
  *
@@ -388,6 +391,15 @@ export function neutralizeRootMarginCollapse(originalEl, cloneRoot, nodeMap, sta
   const zeroed = []
   if (!originalEl) return zeroed
   const rootCS = getComputedStyle(originalEl)
+  // The root element establishes a block formatting context, so on the page no margin
+  // collapses through its edges: they stay inside it, and its box includes them. Its clone is
+  // an ordinary block inside the SVG, where they collapsed through it and moved it down: the
+  // picture came out taller by the top margin, with a blank band at the bottom. The clone
+  // becomes a block formatting context too, and no margin is zeroed.
+  if (originalEl === originalEl.ownerDocument?.documentElement) {
+    if (cloneRoot?.style && !establishesBFC(rootCS)) cloneRoot.style.display = 'flow-root'
+    return zeroed
+  }
   // Replaced elements and BFC roots never collapse margins with their children.
   if (establishesBFC(rootCS)) return zeroed
 

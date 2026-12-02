@@ -432,9 +432,8 @@ describe('jxl plugin: text rectangles stay on the text', () => {
 const exportOf = (result, options = {}) => result.toBlob({ format: 'jxl', dpr: 1, quality: 0.8, ...options })
 
 describe('jxl plugin: SnapDOM features', () => {
-  // SnapDOM 3.7.2 draws <html> without the top margins that collapse through its first children, <body>'s own
-  // included: the plugin measures what lies in <body>'s flow that much higher (jxl.js, measured() and liftOf()),
-  // so each of these captures takes the quality with its text on exact rectangles.
+  // A capture of <html> keeps the margins inside it, <body>'s own and those of its first children, so the text is
+  // drawn where the page has it: each of these captures takes the quality with its text on exact rectangles.
   for (const [name, bodyCss, firstMargin] of [['no collapsing margin', 'margin:0', 0],
     ['a collapsing first margin', 'margin:0', 14], ['body margin 8px', 'margin:8px', 0]]) {
     it(`captures document.documentElement with ${name}`, async () => {

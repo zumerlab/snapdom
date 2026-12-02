@@ -190,6 +190,7 @@ export async function captureDOM(element, options, session = createCaptureSessio
       }
       // #426: zero margins that collapse through the root edge so the clone's
       // content sits flush like the captured border box (no clipping / no offset).
+      // For <html> nothing is zeroed: its clone gets `display: flow-root` and the list is [].
       if (clone) {
         // The list of zeroed elements goes to the retained artifacts below (diff.js).
         marginZeroed = neutralizeRootMarginCollapse(state.element, clone, nodeMap, standIns)

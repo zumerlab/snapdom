@@ -50,7 +50,7 @@ function create(module, codec, preset, webgpu) {
         const keep = context.nodeMap ? new Set(context.nodeMap.values()) : undefined;
         // The measurement serves this plugin's exports only: one that fails rejects a JPEG XL export, never another.
         try {
-          context[SNAPSHOT] = element ? { ...measured(measure, element, edges, keep), frame: frameOf(element, context.outerTransforms !== false) } : null;
+          context[SNAPSHOT] = element ? { ...measure(element, { edges, keep }), frame: frameOf(element, context.outerTransforms !== false) } : null;
         } catch (error) {
           context[SNAPSHOT] = { error };
         }
@@ -201,60 +201,6 @@ const COMPLETE = 'jpegxl/capture-complete';
 const MODULES = [COMPLETE, 'jpegxl/capture', 'jpegxl/upload'];
 const door = () => complete ??= import('jpegxl/capture-complete').catch(error => { complete = null; throw needs(error); });
 const needs = error => new Error('The jxl plugin needs jpegxl 8.4.0 or later: npm install jpegxl', { cause: error });
-
-// SnapDOM draws <html> without the top margins that collapse through its first children (<body>'s
-// own included), so what lies in <body>'s flow is drawn higher by that much; a box positioned on the
-// page itself is not. Those boxes are measured on their own, and the rest moves up.
-function measured(measure, element, edges, keep) {
-  const lift = keep ? liftOf(element) : 0;
-  if (!lift) return measure(element, { edges, keep });
-  const placed = onPage(element.ownerDocument.body), inFlow = new Set(keep);
-  for (const el of placed) inFlow.delete(el);
-  const up = r => ({ ...r, top: r.top - lift, bottom: r.bottom - lift });
-  const shot = measure(element, { edges, keep: inFlow });
-  shot.text = shot.text.map(t => ({ ...t, r: up(t.r) }));
-  shot.photos = shot.photos.map(up);
-  if (shot.edges) shot.edges = shot.edges.map(up);
-  for (const el of placed) {
-    if (!keep.has(el)) continue;
-    const own = measure(el, { edges, keep });
-    shot.text.push(...own.text);
-    shot.photos.push(...own.photos);
-    if (shot.edges) shot.edges.push(...own.edges);
-  }
-  return shot;
-}
-
-function liftOf(element) {
-  const doc = element.ownerDocument, body = doc?.body;
-  if (element !== doc?.documentElement || !body) return 0;
-  const s = getComputedStyle(element);
-  // As SnapDOM decides it: an edge with a border or padding, or a root that starts its own block
-  // formatting context, keeps the margins.
-  if (parseFloat(s.borderTopWidth) || parseFloat(s.paddingTop) || /flex|grid|table|inline-block|flow-root/.test(s.display) ||
-    s.position === 'absolute' || s.position === 'fixed' || s.float !== 'none' || s.overflowX !== 'visible' || s.overflowY !== 'visible' ||
-    /layout|content|paint|strict/.test(s.contain)) return 0;
-  // A relatively positioned <body> keeps its offset in the clone.
-  const b = getComputedStyle(body), moved = b.position === 'relative' ? parseFloat(b.top) || 0 : 0;
-  return body.getBoundingClientRect().top - moved - element.getBoundingClientRect().top;
-}
-
-// The outermost absolute or fixed boxes in <body> whose containing block is the page.
-function onPage(body) {
-  const placed = [];
-  const fixedBlock = s => s.transform !== 'none' || s.perspective !== 'none' || s.filter !== 'none' ||
-    /layout|content|paint|strict/.test(s.contain) || /transform|perspective|filter/.test(s.willChange);
-  const visit = (el, absolute, fixed) => {
-    for (const child of el.children) {
-      const s = getComputedStyle(child);
-      if (s.position === 'absolute' && absolute || s.position === 'fixed' && fixed) { placed.push(child); continue; }
-      visit(child, absolute && s.position === 'static' && !fixedBlock(s), fixed && !fixedBlock(s));
-    }
-  };
-  const s = getComputedStyle(body);
-  visit(body, s.position === 'static' && !fixedBlock(s), !fixedBlock(s));
-  return placed;
-}
 
 // How the page shows the capture root: the viewport point of its layout corner, the scale of the
 // ancestors and the root's own transform. null where an ancestor rotates or skews it, or a
