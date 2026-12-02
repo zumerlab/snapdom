@@ -117,24 +117,26 @@ function insertFrost(cloneEl, orig, bf, copy, rootRect) {
     copy.style.transformOrigin = 'top left'
   }
 
-  // Browsers apply the backdrop to the whole border box. Where the layers can reach it, the
-  // frost covers it with no border of its own, so its padding box, the copy's containing block,
-  // starts at the border box's corner, where the copy is placed from, and a translucent border
-  // shows the frost. The background layer keeps a transparent border as wide as the
-  // element's, which gives it the element's padding box. In a scroll container the frost stays
-  // in the padding box, so the copy steps back by the border instead and the border shows no
-  // frost (#593: the frost sat one border width right and down, 86% of the padding box wrong
-  // under a 10px border). Pinned by __tests__/module.backdropFilter.border.test.js.
+  // Browsers apply the backdrop to the whole border box. Where the layers can reach it and
+  // the border lets the backdrop show (seesThrough), the frost covers it with no border of its
+  // own, so its padding box, the copy's containing block, starts at the border box's corner,
+  // where the copy is placed from. Otherwise the frost keeps to the element's padding box,
+  // under a transparent border as wide as the element's or at inset 0 in a scroll container,
+  // and the copy steps back by the border (#593: it sat one border width right and down, 86%
+  // of the padding box wrong under a 10px border). An opaque border keeps the frost inside
+  // it because WebKit lets a frost cut at the outer rounded edge show along it.
+  // Pinned by __tests__/module.backdropFilter.border.test.js.
   const widths = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth]
   const { coversBorder, movesBorder } = layerBox(cs)
   const out = `inset:${widths.map((w) => `-${w}`).join(' ')};`
-  if (!coversBorder) {
+  const box = coversBorder ? `${out}border:solid transparent;border-width:${widths.join(' ')};` : 'inset:0;'
+  const through = coversBorder && seesThrough(cs)
+  if (!through) {
     copy.style.left = `${(rootRect.left - r.left) * k - parseFloat(cs.borderLeftWidth)}px`
     copy.style.top = `${(rootRect.top - r.top) * k - parseFloat(cs.borderTopWidth)}px`
   }
-  const box = coversBorder ? `${out}border:solid transparent;border-width:${widths.join(' ')};` : 'inset:0;'
   const frost = document.createElement('div')
-  frost.style.cssText = `position:absolute;${coversBorder ? out : 'inset:0;'}border-radius:inherit;overflow:hidden;z-index:-2`
+  frost.style.cssText = `position:absolute;${through ? out : box}border-radius:inherit;overflow:hidden;z-index:-2`
   frost.appendChild(copy)
 
   // The element's background and inset shadows paint ABOVE its backdrop, but the negative-z
@@ -184,6 +186,23 @@ function layerBox(cs) {
   const overflow = `${cs.overflowX} ${cs.overflowY}`
   if (/auto|scroll/.test(overflow)) return { coversBorder: false, movesBorder: false }
   return { coversBorder: true, movesBorder: overflow === 'visible visible' }
+}
+
+/**
+ * Whether the backdrop shows through the element's border: a side that is translucent or not
+ * solid (the gaps of a dashed one), or a border image.
+ * @param {CSSStyleDeclaration} cs - the element's computed style
+ * @returns {boolean}
+ */
+function seesThrough(cs) {
+  if (cs.borderImageSource !== 'none') return true
+  for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+    const style = cs[`border${side}Style`]
+    if (style === 'none' || style === 'hidden' || !parseFloat(cs[`border${side}Width`])) continue
+    // An opaque computed colour serializes as rgb(), anything with alpha or in another space not.
+    if (style !== 'solid' || !cs[`border${side}Color`].startsWith('rgb(')) return true
+  }
+  return false
 }
 
 /**

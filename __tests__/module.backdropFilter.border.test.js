@@ -20,7 +20,7 @@ const RED = [200, 0, 0], DARK_RED = [100, 0, 0], DARK_BLUE = [0, 0, 100], BLUE =
 
 describe('backdrop-filter on a bordered box', () => {
   for (const [name, box] of [['an even border', 'border-width:10px'], ['an uneven border', 'border-width:4px 16px 10px 20px'],
-    ['rounded corners', 'border-width:10px;border-radius:24px'], ['overflow: hidden', 'border-width:10px;overflow:hidden'],
+    ['an opaque border', 'border-width:10px;border-color:rgb(20,90,40)'], ['rounded corners', 'border-width:10px;border-radius:24px'], ['overflow: hidden', 'border-width:10px;overflow:hidden'],
     ['a scroll container', 'border-width:10px;overflow:auto']]) {
     it(`${name}: the frost keeps the backdrop's edge where the page has it`, async () => {
       const px = await capture(box)
