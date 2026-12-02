@@ -21,7 +21,7 @@ import { inlineImages } from '../modules/images.js'
 import { inlineBackgroundImages } from '../modules/background.js'
 import { compressCloneAssets, drawDecodedImages, numberCompressedAssets, snapshotCompressedAssets } from '../modules/compress.js'
 import { ligatureIconToImage, pinIconStruts } from '../modules/iconFonts.js'
-import { inlineAllStyles, flexRowOverflows, marginsHold, sizeHolds } from '../modules/styles.js'
+import { inlineAllStyles, expectedFlexFloor, keyedUsedWidth, marginsHold, sizeHolds } from '../modules/styles.js'
 import { universeFor, stylesLeakAcrossSubtrees } from '../modules/authorStyles.js'
 import { ONE_LINE_PROP } from '../modules/styleFreeze.js'
 import { generateCSSClasses } from '../utils/index.js'
@@ -351,19 +351,6 @@ async function diffCapture(element, state, context, animated) {
   // tracks, float wrapping), so every retained box whose computed geometry drifted is read
   // again, as a full pipeline would read it now.
   const sessionLike = createClonePass(frame, context, frame.nodeMap)
-  const resizedParents = new WeakSet()
-  // What may have changed a flex row's overflow: every ancestor of a rebuilt or re-read box
-  // (scrollWidth counts what a descendant spills), and a re-read box itself. See the pass
-  // over `rows` below.
-  const rows = new Set()
-  const touch = (node) => {
-    for (let p = node.parentElement; p && !rows.has(p); p = p.parentElement) {
-      rows.add(p)
-      if (p === element) break
-    }
-  }
-  roots.forEach(touch)
-  const reread = new Set(roots)
   let rezero = false
   for (const [cloneN, srcN] of R.nodeMap.entries()) {
     if (!srcN || srcN.nodeType !== 1 || !srcN.isConnected) continue
@@ -383,14 +370,10 @@ async function diffCapture(element, state, context, animated) {
       // positioned box's static position and grid tracks.
       // Pinned by __tests__/core.capture.diff.collapseChain.test.js.
       if (p === 'min-width' && (live === 'auto' || (live === '0px' && frozen[p] !== '0px' &&
-          cs.display.startsWith('table') && !OUT_OF_FLOW_KEY.test(key))) &&
-          !resizedParents.has(srcN.parentElement)) {
-        let width = parseFloat(cs.width)
-        if (cs.boxSizing !== 'border-box' && key.includes('box-sizing:border-box')) {
-          width += ['padding-left', 'padding-right', 'border-left-width', 'border-right-width']
-            .reduce((n, prop) => n + (parseFloat(cs.getPropertyValue(prop)) || 0), 0)
-        }
-        live = `${width}px`
+          cs.display.startsWith('table') && !OUT_OF_FLOW_KEY.test(key)))) {
+        // The floor a full capture would write now: a flex item's (styles.js), else the width.
+        const borderBox = key.includes('box-sizing:border-box')
+        live = expectedFlexFloor(srcN, cs, borderBox) || keyedUsedWidth(cs, borderBox) || live
       }
       // A track list is frozen with each fractional track nudged (nudgeTrackList): the live one,
       // nudged the same way, is what an unchanged grid froze.
@@ -411,12 +394,6 @@ async function diffCapture(element, state, context, animated) {
       // A retained image was reduced for its old box. Rebuild from the source if that box
       // changes, rather than stretching already-discarded pixels during reconciliation.
       if (frame.compressedAssets?.has(cloneN)) return null
-      // A changed container can stop overflowing even when its items' used widths
-      // stay constant; refresh their synthesized floors too. nodeMap is parent-first.
-      resizedParents.add(srcN)
-      rows.add(srcN)
-      touch(srcN)
-      reread.add(srcN)
       __diffStats.reconciled++
       // The root's inline style also holds what prepareClone took off it (margin, offsets,
       // float, transform, zoom). A re-read that rewrites it, as an inline `margin: 1em 0`
@@ -429,30 +406,6 @@ async function diffCapture(element, state, context, animated) {
       // An authored inline style holding a context-dependent value (`margin:20px auto`) is
       // rewritten from the computed one, margin included, which undoes a #426 zero.
       if (zeroed.includes(srcN)) rezero = true
-    }
-  }
-  // A flex row that starts or stops overflowing flips the min-width floor of all its items,
-  // yet only the changed one drifts above, so each row a change touched is asked again (diff
-  // fuzz, seeds 347 and 10: siblings kept shrinking beside a span given a width).
-  // Pinned by __tests__/core.capture.diff.flexFloor.test.js.
-  for (const row of rows) {
-    if (!row.isConnected || !getComputedStyle(row).display.includes('flex')) continue
-    const items = []
-    let floored = false
-    for (let item = row.firstElementChild; item; item = item.nextElementSibling) {
-      const cloneN = R.srcToClone.get(item)
-      const key = cloneN && !reread.has(item) && R.styleMap.get(cloneN)
-      if (!key) continue
-      items.push(item)
-      const floor = !floored && geomOfKey(key)?.['min-width']
-      if (floor && floor !== '0px' && getComputedStyle(item).minWidth === 'auto') floored = true
-    }
-    if (floored === flexRowOverflows(row, sessionLike)) continue
-    for (const item of items) {
-      unpinOneLine(item, R.srcToClone.get(item))
-      touched.push(R.srcToClone.get(item))
-      await inlineAllStyles(item, R.srcToClone.get(item), sessionLike, context)
-      if (zeroed.includes(item)) rezero = true
     }
   }
   // In the order of the full pipeline, styles first and then the zeroes, on the same nodes.

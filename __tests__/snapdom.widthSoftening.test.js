@@ -69,9 +69,10 @@ describe('#433 inline-block span sized by a class keeps its width', () => {
   })
 })
 
-// #406 — flex/grid items get min-width:0 (styles.js) so they can shrink. The width-softening
-// must not clobber that, and must not collapse an empty flex item sized by a class.
-describe('#406 min-width:0 on flex items survives width softening', () => {
+// #406 — flex items get a min-width floor from inlineAllStyles (styles.js): their used width
+// since #581, 0 before. The width-softening must not replace it with its own, and must not
+// collapse an empty flex item sized by a class.
+describe('#406 the flex item floor survives width softening', () => {
   let host, style
   beforeEach(() => {
     host = document.createElement('div'); host.style.display = 'flex'; document.body.appendChild(host)
@@ -89,14 +90,17 @@ describe('#406 min-width:0 on flex items survives width softening', () => {
     expect(rule).toMatch(/(?:^|;)\s*width:\s*40px/) // empty box keeps its size
   })
 
-  it('does NOT add a min-width floor to a flex-item span with text (stays shrinkable)', async () => {
+  it('gives a flex-item span with text its used width as the floor, not a hard width (#581)', async () => {
     style.textContent = '.ftext{height:20px}'
     host.innerHTML = '<span class="ftext">some shrinkable flex text content</span>'
     const span = host.querySelector('.ftext')
     const svg = svgOf(await snapdom.toRaw(host))
     const rule = ruleFor(svg, span)
-    // a flex item must keep its natural ability to shrink — no synthesized numeric min-width floor
-    expect(/(?:min-width|min-inline-size):\s*\d/.test(rule)).toBe(false)
+    // the floor is the item's own used width, one min-width only
+    const floors = [...rule.matchAll(/(?:^|;)\s*min-width:\s*([\d.]+)px/g)].map((m) => parseFloat(m[1]))
+    expect(floors).toHaveLength(1)
+    expect(Math.abs(floors[0] - parseFloat(getComputedStyle(span).width))).toBeLessThan(0.01)
+    expect(/min-inline-size:\s*\d/.test(rule)).toBe(false)
     // and the content width is not frozen as a hard width either
     expect(/(?:^|;)\s*(?:width|inline-size):\s*\d/.test(rule)).toBe(false)
   })
