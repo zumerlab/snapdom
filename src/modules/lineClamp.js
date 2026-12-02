@@ -28,6 +28,7 @@ const NONE = () => {}
 export function lineClampTree(el, clipRect) {
   if (!el) return NONE
   const undos = []
+  const cuts = []
   // 200px of slack around the clip window, the same margin capture.js gives the font walk.
   const M = 200
   function walk(node) {
@@ -46,12 +47,18 @@ export function lineClampTree(el, clipRect) {
       const cs = getComputedStyle(node)
       const u1 = lineClamp(node, cs)
       if (u1 !== NONE) undos.push(u1)
-      const u2 = textEllipsis(node, cs)
-      if (u2 !== NONE) undos.push(u2)
+      // Baked after the walk, all together: see bakeCuts.
+      if (cs.textOverflow === 'ellipsis') cuts.push(node, cs)
     }
     for (let c = node.firstElementChild; c; c = c.nextElementSibling) walk(c)
   }
   walk(el)
+  const open = []
+  for (let i = 0; i < cuts.length; i += 2) {
+    const cut = ellipsisCut(cuts[i], cuts[i + 1])
+    if (cut) open.push(cut)
+  }
+  if (open.length) undos.push(...bakeCuts(open))
   return () => undos.forEach((u) => u())
 }
 
@@ -128,22 +135,37 @@ export function lineClamp(el, cs) {
  * @returns {() => void} undo function (no-op if nothing changed)
  */
 export function textEllipsis(el, cs) {
-  if (!el) return NONE
-  cs = cs || getComputedStyle(el)
+  const cut = el ? ellipsisCut(el, cs || getComputedStyle(el)) : null
+  return cut ? bakeCuts([cut])[0] : NONE
+}
 
-  if (cs.textOverflow !== 'ellipsis') return NONE
+/**
+ * Read, without a write, what one overflowing single-line ellipsis box needs: its text, which
+ * end the cut keeps, and a first guess of how many characters fit, taken from range rects on
+ * the layout the page already has.
+ *
+ * @param {Element} el
+ * @param {CSSStyleDeclaration} cs
+ * @returns {{el: Element, text: ReturnType<typeof textNodeWriter>, keep: (k: number) => string,
+ *   lo: number, hi: number, best: number, mid: number, tries: number, done: boolean}|null}
+ *   null when CSS would not truncate the box
+ */
+function ellipsisCut(el, cs) {
+  if (cs.textOverflow !== 'ellipsis') return null
   // Single-line ellipsis: content must not wrap and must be clipped.
-  if (cs.whiteSpace !== 'nowrap' && cs.whiteSpace !== 'pre') return NONE
-  if (cs.overflowX !== 'hidden' && cs.overflowX !== 'clip') return NONE
+  if (cs.whiteSpace !== 'nowrap' && cs.whiteSpace !== 'pre') return null
+  if (cs.overflowX !== 'hidden' && cs.overflowX !== 'clip') return null
 
-  if (!isPlainTextContainer(el)) return NONE
+  if (!isPlainTextContainer(el)) return null
 
   // It already fits, so the native clamp would do nothing either.
-  if (el.scrollWidth <= el.clientWidth + 0.5) return NONE
+  const over = el.scrollWidth - el.clientWidth
+  if (over <= 0.5) return null
 
   // Mutates the live element's text nodes in place (never textContent, #485).
   const text = textNodeWriter(el)
   const original = text.text
+  const n = original.length
   // The browser cuts at the line's END edge and keeps what sits at its start edge. Text
   // running against the box's direction (Arabic in an LTR box) shows its LOGICAL END there,
   // so keeping the prefix would capture the wrong end.
@@ -153,25 +175,87 @@ export function textEllipsis(el, cs) {
       const i = safeCut(original, k)
       return original.slice(0, i) + joiner(original, i) + '…'
     }
-    const i = safeStart(original, original.length - k)
+    const i = safeStart(original, n - k)
     return joiner(original, i) + original.slice(i) + '…'
   }
 
-  let lo = 0, hi = original.length, best = -1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    text.write(keep(mid))
-    if (el.scrollWidth <= el.clientWidth + 0.5) {
-      best = mid; lo = mid + 1
-    } else {
-      hi = mid - 1
+  // The guess: the longest kept run whose rect leaves room for an ellipsis taken as 1em.
+  // `over` is measured against the whole text, so whatever the engine counts into
+  // scrollWidth besides the text (padding, indent) cancels out.
+  const range = el.ownerDocument.createRange()
+  const point = (set, k) => {
+    for (const node of text.nodes) {
+      if (k <= node.data.length) return set.call(range, node, k)
+      k -= node.data.length
+    }
+  }
+  const width = (from, to) => {
+    point(range.setStart, from)
+    point(range.setEnd, to)
+    return range.getBoundingClientRect().width
+  }
+  // Measured at the indices keep() cuts at: an offset inside a surrogate pair reads either side.
+  const kept = (k) => keepEnd ? width(safeStart(original, n - k), n) : width(0, safeCut(original, k))
+  const room = width(0, n) - over - (parseFloat(cs.fontSize) || 0)
+  let lo = 0, hi = n
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (kept(mid) <= room) lo = mid
+    else hi = mid - 1
+  }
+  // WebKit clips the rect of a partial range where the page's own ellipsis starts, so every
+  // run past that cut reads one width: the shortest run that reaches it is the cut.
+  const cap = kept(lo)
+  if (lo > 0 && kept(lo - 1) === cap) {
+    for (hi = lo, lo = 0; lo < hi;) {
+      const mid = (lo + hi) >> 1
+      if (kept(mid) >= cap) hi = mid
+      else lo = mid + 1
     }
   }
 
-  const written = best >= 0 ? keep(best) : '…'
-  text.write(written)
+  return { el, text, keep, lo: 0, hi: n, best: -1, mid: lo, tries: 0, done: false }
+}
 
-  return undoText(el, written, text)
+/**
+ * Find the longest text that fits each box with its ellipsis, and leave it written.
+ *
+ * Every probe is a write followed by a `scrollWidth` read, and the read lays out whatever the
+ * write dirtied. WebKit lays out the whole table for one cell (a table part is never a layout
+ * root there), so a bisection per box was 8 to 17 table layouts per cell: about 1 s of one
+ * task for 12 cells in Safari 27.2 (#592). Here all boxes are written, then all are read, so
+ * a round costs one layout whatever the number of boxes, and the guess of ellipsisCut ends
+ * most boxes in two rounds: it fits, one character more does not. A guess that is off walks
+ * two steps and then bisects what is left. A 400-row table with 15 cut cells in the clip
+ * window, per capture: Chromium 145 to 33 ms, Firefox 197 to 35, Safari 27.0.1 152 to 65 (515
+ * to 130 at 1,500 rows), the same text kept on each. Pinned by `__tests__/module.lineClamp.test.js`.
+ *
+ * @param {NonNullable<ReturnType<typeof ellipsisCut>>[]} cuts
+ * @returns {(() => void)[]} one undo per box
+ */
+function bakeCuts(cuts) {
+  let open = cuts
+  while (open.length) {
+    for (const c of open) c.text.write(c.keep(c.mid))
+    const next = []
+    for (const c of open) {
+      if (c.done) continue
+      const fits = c.el.scrollWidth <= c.el.clientWidth + 0.5
+      if (fits) { c.best = c.mid; c.lo = c.mid + 1 } else c.hi = c.mid - 1
+      if (c.lo > c.hi) {
+        // When nothing fits, only the ellipsis is left: keep(0).
+        const last = Math.max(c.best, 0)
+        c.done = true
+        if (last === c.mid) continue
+        c.mid = last
+      } else {
+        c.mid = c.tries++ < 2 ? (fits ? c.lo : c.hi) : (c.lo + c.hi) >> 1
+      }
+      next.push(c)
+    }
+    open = next
+  }
+  return cuts.map((c) => undoText(c.el, c.keep(c.mid), c.text))
 }
 
 /* helpers */

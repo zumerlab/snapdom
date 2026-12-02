@@ -147,6 +147,56 @@ describe('textEllipsis (#431)', () => {
   })
 })
 
+describe('single-line ellipsis in rounds (#592)', () => {
+  const table = () => {
+    const texts = Array.from({ length: 12 }, (_, r) => r % 3 === 2
+      ? `emoji 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 tail ${r}`
+      : `Row ${r} has a long description that does not fit in this cell, number ${r * 7919}`)
+    document.body.innerHTML = `<table style="font:14px Arial,sans-serif">${texts.map((t) =>
+      `<tr><td>${t.length}</td><td style="max-width:180px;padding:8px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t}</td></tr>`).join('')}</table>`
+    return { texts, cells: [...document.querySelectorAll('td:nth-child(2)')] }
+  }
+
+  it('lays the table out a few times, not several times per cell', () => {
+    const { cells } = table()
+    // A layout is forced by the first scrollWidth read after a text write.
+    const data = Object.getOwnPropertyDescriptor(CharacterData.prototype, 'data')
+    const width = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')
+    let dirty = false, layouts = 0
+    Object.defineProperty(CharacterData.prototype, 'data', { ...data, set(v) { dirty = true; data.set.call(this, v) } })
+    Object.defineProperty(Element.prototype, 'scrollWidth', { ...width, get() { if (dirty) { layouts++; dirty = false } return width.get.call(this) } })
+    let undo
+    try {
+      undo = lineClampTree(document.body)
+    } finally {
+      Object.defineProperty(CharacterData.prototype, 'data', data)
+      Object.defineProperty(Element.prototype, 'scrollWidth', width)
+    }
+    expect(cells.every((c) => c.textContent.endsWith('…'))).toBe(true)
+    // The bisection per cell took 8 or 9 for each of the 12 cells.
+    expect(layouts).toBeLessThanOrEqual(4)
+    undo()
+  })
+
+  it('keeps the longest text that fits, and restores every cell', () => {
+    const { texts, cells } = table()
+    const undo = lineClampTree(document.body)
+    const baked = cells.map((c) => c.textContent)
+    cells.forEach((cell, i) => {
+      expect(cell.scrollWidth).toBeLessThanOrEqual(cell.clientWidth)
+      const kept = baked[i].slice(0, -1)
+      expect(texts[i].startsWith(kept)).toBe(true)
+      // One more character, a whole one, overflows.
+      const next = String.fromCodePoint(texts[i].codePointAt(kept.length))
+      cell.firstChild.data = kept + next + '…'
+      expect(cell.scrollWidth).toBeGreaterThan(cell.clientWidth)
+      cell.firstChild.data = baked[i]
+    })
+    undo()
+    expect(cells.map((c) => c.textContent)).toEqual(texts)
+  })
+})
+
 describe('lineClampTree (#386)', () => {
   it('clamps nested element with -webkit-line-clamp', () => {
     const outer = document.createElement('div')
