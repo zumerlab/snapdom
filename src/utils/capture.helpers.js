@@ -54,6 +54,16 @@ export function resolveClipRect(element, clip) {
     return null
   }
   if (!(w > 0 && h > 0)) return null
+  // WebKit's rects under `zoom` are not in window pixels (windowRect): the window moves to
+  // where the root's own rect lives, which is where the rects it is compared with live too.
+  const zoom = usedZoom(element)
+  if (zoom !== 1 && element.currentCSSZoom === undefined) {
+    const sx = win.scrollX || 0, sy = win.scrollY || 0
+    x = (x + sx) / zoom - sx
+    y = (y + sy) / zoom - sy
+    w /= zoom
+    h /= zoom
+  }
   return { left: x, top: y, width: w, height: h, right: x + w, bottom: y + h }
 }
 
@@ -62,6 +72,38 @@ function composedParent(n) {
   if (n.parentElement) return n.parentElement
   const rn = n.getRootNode && n.getRootNode()
   return isShadowRoot(rn) ? rn.host : null
+}
+
+/**
+ * The zoom an element renders under: currentCSSZoom, or where it is missing (WebKit) the
+ * product of the `zoom` of the element and its ancestors.
+ * @param {Element} el
+ * @returns {number}
+ */
+function usedZoom(el) {
+  if (el.currentCSSZoom !== undefined) return el.currentCSSZoom
+  let zoom = 1
+  for (let n = el; n; n = composedParent(n)) zoom *= parseFloat(getStyle(n).zoom) || 1
+  return zoom
+}
+
+/**
+ * An element's bounding rect in window pixels. WebKit reports it in the element's own zoomed
+ * pixels with the window's scroll taken off unscaled, (window position + scroll) / zoom -
+ * scroll: under `html { zoom: 1.25 }` scrolled by 1500px, a fixed header at the top of the
+ * window reads top -300 and <html> top -1500 (Playwright's WebKit 26.0).
+ * Clip culling (core/clone.js) compares the raw rects, so in WebKit a clip under a zoom that
+ * is not on the root still culls by them.
+ * @param {Element} el
+ * @param {number} zoom - usedZoom(el)
+ * @returns {{left: number, top: number, width: number, height: number}}
+ */
+function windowRect(el, zoom) {
+  const r = el.getBoundingClientRect()
+  if (zoom === 1 || el.currentCSSZoom !== undefined) return r
+  const win = el.ownerDocument.defaultView
+  const sx = win.scrollX || 0, sy = win.scrollY || 0
+  return { left: (r.left + sx) * zoom - sx, top: (r.top + sy) * zoom - sy, width: r.width * zoom, height: r.height * zoom }
 }
 
 /** Ancestor test that crosses shadow boundaries, through composedParent. */
@@ -170,7 +212,8 @@ export function composeResidual2D(baseTransform, ind) {
  * @param {{x:number, y:number}} [edge] - window origin in root coords (clip window or 0,0)
  */
 export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, edge) {
-  const rootR = root.getBoundingClientRect()
+  const rootZoom = usedZoom(root)
+  const rootR = windowRect(root, rootZoom)
   if (isHTMLEl(cloneRoot) && getStyle(root).position === 'static') {
     cloneRoot.style.position = 'relative'
   }
@@ -186,7 +229,14 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     if (pos !== 'fixed' && pos !== 'sticky' && pos !== '-webkit-sticky') continue
     // already frozen by freezeSticky / the scrolled-container pass (#364)
     if (cloneEl.style.position === 'absolute') continue
-    const r = orig.getBoundingClientRect()
+    // Under `zoom` the rects are in window pixels, while the clone root renders without its
+    // own zoom (neutralizeRootZoom) and a box writes its lengths in its own pixels. So every
+    // rect length is divided by the box's zoom, and a box hoisted out of its zoomed ancestors
+    // takes their zoom with it (#595: on `html { zoom: 1.25 }` scrolled by 1500px, a fixed
+    // header was drawn 300px low and 60px tall for 48).
+    // Pinned by __tests__/core.capture.zoomFixed.test.js.
+    const zoom = usedZoom(orig)
+    const r = windowRect(orig, zoom)
     if (!(r.width > 0 && r.height > 0)) continue
     viewportFrozenClones.add(cloneEl)
     // Freeze the EXACT fractional box: offsetWidth rounds, and a fit-content box 0.x px
@@ -197,14 +247,6 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     const hasTransform = !!(baseT || ind.rotate !== '0deg' || ind.scale || ind.translate)
     const M = hasTransform ? composeResidual2D(baseT, ind) : null
     const identityLinear = !M || !M.is2D || (M.a === 1 && M.b === 0 && M.c === 0 && M.d === 1)
-    // Under `zoom` the rects are in window pixels, while the clone root renders without its
-    // own zoom (neutralizeRootZoom) and a box writes its lengths in its own pixels. So every
-    // rect length is divided by the box's zoom, and a box hoisted out of its zoomed ancestors
-    // takes their zoom with it (#595: on `html { zoom: 1.25 }` scrolled by 1500px, a fixed
-    // header was drawn 300px low and 60px tall for 48). WebKit has no currentCSSZoom and
-    // reports these rects in the root's pixels already.
-    const zoom = orig.currentCSSZoom || 1
-    const rootZoom = root.currentCSSZoom || 1
     let w = r.width / zoom, h = r.height / zoom
     if (!identityLinear) {
       w = /** @type {HTMLElement} */ (orig).offsetWidth || r.width
@@ -213,9 +255,10 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     const inShadow = orig.getRootNode && isShadowRoot(orig.getRootNode())
     let base = root
     if (inShadow) base = findCBAncestor(orig, root) || root
-    const baseR = base === root ? rootR : base.getBoundingClientRect()
+    const baseUsed = base === root ? rootZoom : usedZoom(base)
+    const baseR = base === root ? rootR : windowRect(base, baseUsed)
     // clientLeft/clientTop are in the base's own pixels.
-    const baseZoom = (base.currentCSSZoom || 1) / zoom
+    const baseZoom = baseUsed / zoom
     let left = (r.left - baseR.left) / zoom - (base.clientLeft || 0) * baseZoom
     let top = (r.top - baseR.top) / zoom - (base.clientTop || 0) * baseZoom
     // gBCR left/top already include the transform the clone keeps in its class (the
@@ -269,7 +312,7 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     // offset* are border-box; content-box elements with padding/border would inflate
     cloneEl.style.boxSizing = 'border-box'
     if (!inShadow) {
-      if (orig.currentCSSZoom && hoistZoom !== (parseFloat(cs.zoom) || 1)) cloneEl.style.zoom = String(hoistZoom)
+      if (hoistZoom !== (parseFloat(cs.zoom) || 1)) cloneEl.style.zoom = String(hoistZoom)
       hoisted.push(cloneEl)
     }
   }

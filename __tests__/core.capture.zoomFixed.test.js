@@ -1,6 +1,5 @@
 // A fixed or stuck box on a page under `zoom`: its rects are in window pixels, the capture in
 // the root's own. It was drawn 300px low and 60px tall for 48 on `html { zoom: 1.25 }` (#595).
-// WebKit has no currentCSSZoom and reports other rects there; its zoomed pages are not covered.
 import { afterEach, describe, expect, it } from 'vitest'
 import { snapdom } from '../src/index.js'
 
@@ -22,7 +21,7 @@ const reader = (canvas) => (x, y) => [...canvas.getContext('2d').getImageData(x,
 const HEADER = '<div class="header"><div class="child"></div></div>'
 const OPTIONS = { dpr: 1, embedFonts: false, cache: 'disabled' }
 
-describe.skipIf(!('currentCSSZoom' in Element.prototype))('fixed and sticky boxes under zoom', () => {
+describe('fixed and sticky boxes under zoom', () => {
   for (const position of ['fixed', 'sticky']) {
     it(`a ${position} header on a zoomed page stays at the top of a viewport clip`, async () => {
       const doc = await page(`html{zoom:1.25}.header{position:${position};top:0;left:0;right:0;height:48px;background:rgb(220,30,30)}`, HEADER)
@@ -46,14 +45,16 @@ describe.skipIf(!('currentCSSZoom' in Element.prototype))('fixed and sticky boxe
     expect(px(10, 1510)).not.toEqual(RED)
   })
 
+  // A full capture: WebKit culls a clip by rects it reports in each box's own zoom, so a clip
+  // under a zoom that is not on the root is not covered there.
   it('a fixed header keeps the zoom of the ancestor it is hoisted out of', async () => {
     const doc = await page('.wrap{zoom:1.25}.header{position:fixed;top:0;left:0;right:0;height:48px;background:rgb(220,30,30)}', `<div class="wrap">${HEADER}</div>`)
-    const px = reader(await snapdom.toCanvas(doc.documentElement, { ...OPTIONS, clip: 'viewport' }))
-    expect(px(10, 57)).toEqual(RED)
-    expect(px(10, 63)).not.toEqual(RED)
-    expect(px(245, 10)).toEqual(RED)
-    expect(px(255, 10)).toEqual(GREEN)
-    expect(px(370, 10)).toEqual(GREEN)
+    const px = reader(await snapdom.toCanvas(doc.documentElement, OPTIONS))
+    expect(px(10, 1557)).toEqual(RED)
+    expect(px(10, 1563)).not.toEqual(RED)
+    expect(px(245, 1510)).toEqual(RED)
+    expect(px(255, 1510)).toEqual(GREEN)
+    expect(px(370, 1510)).toEqual(GREEN)
   })
 
   it('a fixed box with its own zoom sits at the window in a full capture', async () => {
