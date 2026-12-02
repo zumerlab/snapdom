@@ -117,17 +117,24 @@ function insertFrost(cloneEl, orig, bf, copy, rootRect) {
     copy.style.transformOrigin = 'top left'
   }
 
-  // The frost fills the padding box, under a transparent border as wide as the element's, with
-  // the corner radii the browser derives from the outer ones. Browsers apply the backdrop to the
-  // whole border box, so a translucent border shows no frost here, and the copy, placed from the
-  // border box's corner, lands one border width too far right and down.
+  // Browsers apply the backdrop to the whole border box. Where the layers can reach it, the
+  // frost covers it with no border of its own, so its padding box, the copy's containing block,
+  // starts at the border box's corner, where the copy is placed from, and a translucent border
+  // shows the frost. The background layer keeps a transparent border as wide as the
+  // element's, which gives it the element's padding box. In a scroll container the frost stays
+  // in the padding box, so the copy steps back by the border instead and the border shows no
+  // frost (#593: the frost sat one border width right and down, 86% of the padding box wrong
+  // under a 10px border). Pinned by __tests__/module.backdropFilter.border.test.js.
   const widths = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth]
   const { coversBorder, movesBorder } = layerBox(cs)
-  const box = coversBorder
-    ? `inset:${widths.map((w) => `-${w}`).join(' ')};border:solid transparent;border-width:${widths.join(' ')};`
-    : 'inset:0;'
+  const out = `inset:${widths.map((w) => `-${w}`).join(' ')};`
+  if (!coversBorder) {
+    copy.style.left = `${(rootRect.left - r.left) * k - parseFloat(cs.borderLeftWidth)}px`
+    copy.style.top = `${(rootRect.top - r.top) * k - parseFloat(cs.borderTopWidth)}px`
+  }
+  const box = coversBorder ? `${out}border:solid transparent;border-width:${widths.join(' ')};` : 'inset:0;'
   const frost = document.createElement('div')
-  frost.style.cssText = `position:absolute;${box}border-radius:inherit;overflow:hidden;z-index:-2`
+  frost.style.cssText = `position:absolute;${coversBorder ? out : 'inset:0;'}border-radius:inherit;overflow:hidden;z-index:-2`
   frost.appendChild(copy)
 
   // The element's background and inset shadows paint ABOVE its backdrop, but the negative-z
