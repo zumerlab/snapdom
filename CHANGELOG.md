@@ -2,6 +2,51 @@
 
 All notable changes to this project will be documented in this file. 
 
+#### [v3.9.0](https://github.com/zumerlab/snapdom/compare/v3.8.3...v3.9.0)
+
+> 1 December 2026
+
+**Features**
+
+- **pdf,stream:** ship one built file for pages with no bundler and no import map [`547f955`](https://github.com/zumerlab/snapdom/commit/547f955f4be80650793a42a5b8365f313fc72916)
+
+**Fixes**
+
+- **styles:** flex items keep their used width as their floor [`#591`](https://github.com/zumerlab/snapdom/pull/591)
+- **backdrop:** paint inset box-shadows above the frost [`#580`](https://github.com/zumerlab/snapdom/pull/580)
+- **burst:** drop a memo once its root has left the page [`#589`](https://github.com/zumerlab/snapdom/pull/589)
+- **styles:** frozen fractional grid tracks lay out at their live size [`#588`](https://github.com/zumerlab/snapdom/pull/588)
+- **clone:** a video keeps its object-fit instead of a fixed contain [`#587`](https://github.com/zumerlab/snapdom/pull/587)
+- **core:** a capture of &lt;html&gt; keeps the margins inside it [`#586`](https://github.com/zumerlab/snapdom/pull/586)
+- **clone:** capture a foreignObject nested in another one (#577) [`#585`](https://github.com/zumerlab/snapdom/pull/585)
+- **backdrop:** paint inset box-shadows above the frost (#580) [`ba4ab9b`](https://github.com/zumerlab/snapdom/commit/ba4ab9bc2053547dd2cb156958ebe31cd91aed55)
+- **burst:** drop a memo once its root has left the page (#589) [`a34f1b1`](https://github.com/zumerlab/snapdom/commit/a34f1b1f3d9d4a10143ac450340e346d2013e652)
+
+**Performance**
+
+- **backdrop:** the frosted copies share their layout reads [`#576`](https://github.com/zumerlab/snapdom/pull/576)
+- **backdrop:** each frosted copy keeps only what its blur can reach (#576) [`#578`](https://github.com/zumerlab/snapdom/pull/578)
+- **freeze:** measure one-line text with one Range per capture [`#576`](https://github.com/zumerlab/snapdom/pull/576)
+- **core:** default-style probes no longer restyle the page [`#573`](https://github.com/zumerlab/snapdom/pull/573)
+- **backdrop:** each frosted copy keeps only what its blur can reach (#576) (#578) [`f675b20`](https://github.com/zumerlab/snapdom/commit/f675b201c722df26ddff3948d46fe78d3b8c4a84)
+- **core:** default-style probes no longer restyle the page (#573) [`7fc9a7f`](https://github.com/zumerlab/snapdom/commit/7fc9a7f57dbccd27fc5f78f0cb097b584006358a)
+
+**Docs**
+
+- refresh the Made with SnapDOM gallery [`0e28e9f`](https://github.com/zumerlab/snapdom/commit/0e28e9f0fd86c11328cfce650ae25f91033ff31b)
+- **site:** PDF and Vector need SnapDOM 3.8.3, and PDF text is drawn as letters by default [`8dfdfc6`](https://github.com/zumerlab/snapdom/commit/8dfdfc6d970b68d7f8a1177068f05ab93ccd2de1)
+- drop SEEK Playroom from the home strip and correct the CodeSnap figure [`c1a0efe`](https://github.com/zumerlab/snapdom/commit/c1a0efef7211d719f43edb1e4ef2285aae5cb107)
+
+**Tests**
+
+- **demos:** add pages for the frosted copies, inset shadows, flex floors, video fit and grid tracks [`e1ac147`](https://github.com/zumerlab/snapdom/commit/e1ac1471694db4be83dd87a85e0f4164838db4d5)
+
+**Chores**
+
+- **plugins:** require SnapDOM 3.9.0 [`9d44fcb`](https://github.com/zumerlab/snapdom/commit/9d44fcb498b1cc0022861de179c046f0f702e408)
+- update contributors list [`8bfea7d`](https://github.com/zumerlab/snapdom/commit/8bfea7d3db418879d1f22b53a9ae45f55c061e03)
+- update contributors list [`84f93bd`](https://github.com/zumerlab/snapdom/commit/84f93bd95c6ac86d62239258d59795743b1166e0)
+
 #### [v3.8.3](https://github.com/zumerlab/snapdom/compare/v3.8.2...v3.8.3)
 
 > 23 November 2026
@@ -67,18 +112,6 @@ All notable changes to this project will be documented in this file.
 - **styles:** one serialization per rule answers sibling-index() and priorities [`a03635c`](https://github.com/zumerlab/snapdom/commit/a03635cabf49e2aabfd6efa8215cef67e38549e1)
 - **styles:** rank the style key properties once per new batch [`4752400`](https://github.com/zumerlab/snapdom/commit/4752400845ebbffc5bab2aa3f644b0f32ae288e7)
 
-**Docs**
-
-- **site:** benchmark boxes in Arial [`6bc7f60`](https://github.com/zumerlab/snapdom/commit/6bc7f604feb82c869f1304fbe0488d2169380bcd)
-- **styles:** the scan budget's cost on recaptures of a changing page [`c17fcf1`](https://github.com/zumerlab/snapdom/commit/c17fcf11dc5863df22677c842fab628b10f302a1)
-
-**Tests**
-
-- **benchmark:** a site scene, one line of text beside a linked 600-rule sheet [`3f72c24`](https://github.com/zumerlab/snapdom/commit/3f72c2431cae17f01807dbc8cf388679d063d248)
-
-**Chores**
-
-- update contributors list [`181d106`](https://github.com/zumerlab/snapdom/commit/181d10622a7f539397c02af7f33b3c4b1b847720)
 
 #### [v3.8.0](https://github.com/zumerlab/snapdom/compare/v3.7.6...v3.8.0)
 
