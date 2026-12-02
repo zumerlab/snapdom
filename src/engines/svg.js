@@ -55,18 +55,22 @@ function bodyExtent(scroll, boxEnd, start, end) {
 }
 
 /**
- * The page's canvas colour (<html>'s background, else the body's) as a declaration for a
- * body capture's container, so the margins and overflow the capture keeps are not
- * transparent (the left spill of a right-to-left page). Colour only: a propagated image keeps
- * painting the body box. Pinned by __tests__/snapdom.rtl.test.js.
+ * The page's canvas colour and the element it comes from: <html>, or the body when <html>
+ * paints no colour and no image (CSS Backgrounds 3, 2.11.2). The browser paints it over the
+ * whole canvas, so a capture of either root puts it on the container, where it reaches the
+ * margins, a clip window past the root's box and the left spill of a right-to-left page
+ * (#594). Colour only: a propagated image keeps painting its element's box.
+ * Pinned by __tests__/snapdom.canvasBackground.test.js and __tests__/snapdom.rtl.test.js.
  * @param {Document} doc
- * @returns {string}
+ * @returns {{color: string, source: Element}|null}
  */
 function canvasBackground(doc) {
   const visible = (c) => c && c !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(c)
-  const html = getStyle(doc.documentElement).backgroundColor
-  const color = visible(html) ? html : getStyle(doc.body).backgroundColor
-  return visible(color) ? `;background-color:${color} !important` : ''
+  const html = getStyle(doc.documentElement)
+  const source = visible(html.backgroundColor) || html.backgroundImage !== 'none' || !doc.body
+    ? doc.documentElement : doc.body
+  const color = getStyle(source).backgroundColor
+  return visible(color) ? { color, source } : null
 }
 
 /** A style signature (getStyleKey, utils/css.js) holding something that paints past the box. */
@@ -632,6 +636,7 @@ export async function composeAndSerialize(state, ex) {
     (state.scrollbarCSS || '') + state.baseCSS + state.fontsCSS + foNormalize + state.classCSS
   fo.appendChild(styleTag)
 
+  const canvas = state.element === elDoc.body || state.element === elDoc.documentElement ? canvasBackground(elDoc) : null
   const container = document.createElement('div')
   container.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml')
   // #372: isolate the wrapper from iframe CSS (div { border: 10px solid red }). It spans the
@@ -650,7 +655,7 @@ export async function composeAndSerialize(state, ex) {
     // right-aligned the clone 8px off the padding offset.
     // Pinned by __tests__/snapdom.rtlPage.test.js.
     ';direction:ltr !important' +
-    (bodyRoom ? canvasBackground(elDoc) : '')
+    (canvas ? `;background-color:${canvas.color} !important` : '')
 
   if (bodyRoom && (padL !== bodyRoom.left || padT !== bodyRoom.top) && signatures) {
     anchorPagePositioned(state.element, state.nodeMap, signatures, state.styleCache,
@@ -662,6 +667,17 @@ export async function composeAndSerialize(state, ex) {
   fo.appendChild(container)
 
   const serializer = new XMLSerializer()
+  // The container paints the canvas colour, so the element it came from must not paint it
+  // again: a translucent colour came out twice as dense (body rgba(200,0,0,.4): alpha 163
+  // for 102). Set before the line-break copy is taken; the clone is retained, so its own value
+  // comes back after the serialization.
+  let painted = null
+  if (canvas) {
+    if (canvas.source === state.element) painted = state.clone
+    else for (const [clone, source] of state.nodeMap) if (source === canvas.source) { painted = clone; break }
+  }
+  const ownColor = painted && [painted.style.getPropertyValue('background-color'), painted.style.getPropertyPriority('background-color')]
+  if (painted) painted.style.setProperty('background-color', 'transparent', 'important')
   // Under a fractional layout zoom a line can come out wider or narrower than on the page and
   // break a word early or pull one up: serialize a copy that keeps the page's line breaks where
   // they are at risk, and leave the clone as it is. A whole zoom keeps the page's grid (432
@@ -675,6 +691,7 @@ export async function composeAndSerialize(state, ex) {
     }
   }
   const foString = serializer.serializeToString(tree)
+  if (painted) painted.style.setProperty('background-color', ownColor[0], ownColor[1])
   const wantsSize = hasW || hasH
 
   // `contentX/contentY` locate the capture box in the viewBox; `(vbW - w0) / 2` is wrong under
