@@ -131,6 +131,12 @@ function insertFrost(cloneEl, orig, bf, copy, rootRect) {
   const out = `inset:${widths.map((w) => `-${w}`).join(' ')};`
   const box = coversBorder ? `${out}border:solid transparent;border-width:${widths.join(' ')};` : 'inset:0;'
   const through = coversBorder && seesThrough(cs)
+  // A box that clips its content cuts its layers at the padding box, so the border showed no
+  // frost. Where the engine can move the clip edge out to the border box (not WebKit, and
+  // Firefox only by one length, so only for even borders), the box clips there instead, and
+  // its border moves to a layer above the content, which would otherwise cover it where it
+  // overflows. Under a translucent border that overflow shows through.
+  const ring = through && cs.overflowX !== 'visible' && cs.overflowY !== 'visible' && clipMargin(widths)
   if (!through) {
     copy.style.left = `${(rootRect.left - r.left) * k - parseFloat(cs.borderLeftWidth)}px`
     copy.style.top = `${(rootRect.top - r.top) * k - parseFloat(cs.borderTopWidth)}px`
@@ -151,8 +157,17 @@ function insertFrost(cloneEl, orig, bf, copy, rootRect) {
   bg.style.backgroundColor = cs.backgroundColor
   bg.style.backgroundImage = cloneEl.style.backgroundImage || cs.backgroundImage
   for (const p of BG_PROPS) bg.style.setProperty(p, cs.getPropertyValue(p))
-  if (movesBorder) {
-    for (const p of BORDER_PROPS) bg.style.setProperty(p, cloneEl.style.getPropertyValue(p) || cs.getPropertyValue(p))
+  let edge = null
+  if (movesBorder || ring) {
+    const to = ring ? (edge = document.createElement('div')) : bg
+    if (ring) {
+      edge.style.cssText = `position:absolute;${box}border-radius:inherit;z-index:2147483647;pointer-events:none`
+      cloneEl.style.setProperty('overflow', 'clip', 'important')
+      cloneEl.style.setProperty('overflow-clip-margin', ring, 'important')
+      // `clip` starts no formatting context, which `hidden` did.
+      if (cs.display === 'block') cloneEl.style.setProperty('display', 'flow-root', 'important')
+    }
+    for (const p of BORDER_PROPS) to.style.setProperty(p, cloneEl.style.getPropertyValue(p) || cs.getPropertyValue(p))
     cloneEl.style.setProperty('border-color', 'transparent', 'important')
     cloneEl.style.setProperty('border-image', 'none', 'important')
   }
@@ -171,6 +186,7 @@ function insertFrost(cloneEl, orig, bf, copy, rootRect) {
   cloneEl.style.isolation = 'isolate'
   cloneEl.prepend(bg)
   cloneEl.prepend(frost)
+  if (edge) cloneEl.append(edge)
 }
 
 /**
@@ -186,6 +202,18 @@ function layerBox(cs) {
   const overflow = `${cs.overflowX} ${cs.overflowY}`
   if (/auto|scroll/.test(overflow)) return { coversBorder: false, movesBorder: false }
   return { coversBorder: true, movesBorder: overflow === 'visible visible' }
+}
+
+/**
+ * The `overflow-clip-margin` that moves a clipping box's clip edge out to its border box, or
+ * '' where the engine has none that does: Chromium takes the box keyword, Firefox one length,
+ * which fits only a border of one width, and WebKit neither.
+ * @param {string[]} widths - the computed border widths, top to left
+ * @returns {string}
+ */
+function clipMargin(widths) {
+  if (CSS.supports('overflow-clip-margin', 'border-box')) return 'border-box'
+  return widths.every((w) => w === widths[0]) && CSS.supports('overflow-clip-margin', widths[0]) ? widths[0] : ''
 }
 
 /**
