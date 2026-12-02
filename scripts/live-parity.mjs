@@ -91,6 +91,8 @@ const LIMITS = {
   'd508-snapped-borders': 'a fractional zoom on an ancestor: compared after rescaling, off by sub-pixels',
   'd11-toblob-test': 'a fixed element outside #target paints over its box in the reference',
   'd42-nested-line-clamp': "a native button; Chromium's svg images ignore per-language default fonts",
+  'd576-backdrop-frosted-panels': 'headless Firefox and WebKit draw no backdrop blur in the reference; in Chromium the frost differs along the panel edges over the stripes (0.97%, the same on 3.8.3)',
+  'd580-backdrop-inset-shadow': 'headless Firefox and WebKit draw no backdrop blur in the reference: the rings and borders match, the frost inside them does not',
   'd-rtl-body': "Chromium's reference screenshot of a right-to-left body starts 228px in; the capture holds the whole body",
   'd8-nested-elements': 'WebKit clips a hard box-shadow of several layers to its unflipped box in an svg image: the part below is lost, in real Safari too (measured 2026-11-16, Safari 27.0.1)',
   'd433-inline-block-width': 'WebKit: a native <button> without author styles paints differently in an svg image (#427)',

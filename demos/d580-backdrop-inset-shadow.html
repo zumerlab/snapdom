@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Inset shadows and borders of a frosted element (#580)</title>
+    <style>
+      body { font-family: Arial, Helvetica, sans-serif; padding: 20px; margin: 0; }
+      h1 { font-size: 18px; }
+      p.intro { font-size: 14px; color: #555; max-width: 62ch; }
+      .case { font: 12px/16px Arial, Helvetica, sans-serif; color: #555; margin: 0 0 4px; }
+      #target {
+        position: relative; width: 460px; height: 330px;
+        background: repeating-linear-gradient(90deg, #123 0 6px, #246 6px 12px);
+      }
+      #target > div { position: absolute; width: 180px; height: 44px; }
+      .frost { left: 20px; backdrop-filter: blur(8px); }
+      .plain { left: 260px; }
+      .ring { border-radius: 999px; background: rgba(0, 0, 0, .2); box-shadow: inset 0 0 0 3px #fff; }
+      .bordered { border-radius: 16px; border: 4px solid #f00; box-shadow: inset 0 0 0 3px #fff, 0 0 0 4px #ff0; }
+      .dashed { border-radius: 12px; border: 4px dashed #fc0; background: rgba(255, 255, 255, .15); box-shadow: inset 0 0 0 2px #0cf; }
+      .clipped { border-radius: 16px; border: 4px solid #0c6; overflow: hidden; box-shadow: inset 0 0 0 3px #fff; }
+      .double { border-radius: 8px 24px; border: 8px double #f6f; box-shadow: inset 0 4px 6px rgba(0, 0, 0, .8); }
+      button.capture {
+        display: block; margin: 20px 0; padding: 8px 24px; border: 0;
+        border-radius: 8px; background: #0d0; cursor: pointer; font-size: 14px;
+      }
+      #shot img { border: 1px dashed #d95350; }
+    </style>
+  </head>
+  <body>
+    <h1>#580: an inset box-shadow paints above the frost</h1>
+    <p class="intro">A browser paints the backdrop first, then the element's background, its inset shadows and its border. The frost layer used to cover the inset shadow, so a frosted pill lost its ring. Each row has the frosted box on the left and the same box without <code>backdrop-filter</code> on the right: the rings and borders must match.</p>
+
+    <div id="target">
+      <div class="frost ring" style="top:20px"></div><div class="plain ring" style="top:20px"></div>
+      <div class="frost bordered" style="top:84px"></div><div class="plain bordered" style="top:84px"></div>
+      <div class="frost dashed" style="top:148px"></div><div class="plain dashed" style="top:148px"></div>
+      <div class="frost clipped" style="top:212px"></div><div class="plain clipped" style="top:212px"></div>
+      <div class="frost double" style="top:272px"></div><div class="plain double" style="top:272px"></div>
+    </div>
+
+    <button class="capture" id="btn">Capture</button>
+    <div id="shot"></div>
+
+    <script type="module">
+      import { snapdom } from '../dist/snapdom.mjs'
+
+      document.querySelector('#btn').addEventListener('click', async () => {
+        const img = await snapdom.toPng(document.querySelector('#target'))
+        document.querySelector('#shot').replaceChildren(img)
+      })
+    </script>
+  </body>
+</html>

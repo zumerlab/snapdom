@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Frosted panels over a long page (#576)</title>
+    <style>
+      body { font-family: Arial, Helvetica, sans-serif; padding: 20px; margin: 0; }
+      h1 { font-size: 18px; }
+      p.intro { font-size: 14px; color: #555; max-width: 62ch; }
+      .case { font: 12px/16px Arial, Helvetica, sans-serif; color: #555; margin: 0 0 4px; }
+      #target { position: relative; width: 600px; background: linear-gradient(#fde, #def); }
+      #target * { box-sizing: border-box; }
+      .card { margin: 12px 0; padding: 8px 12px; border-bottom: 1px solid #99a; }
+      .card:nth-child(3n) { background: repeating-linear-gradient(45deg, #e33 0 10px, #36c 10px 20px); color: #fff; }
+      .card h3 { margin: 0 0 4px; font-size: 16px; }
+      .card p { margin: 0; font-size: 14px; line-height: 20px; }
+      .panel {
+        position: absolute; width: 260px; height: 90px; padding: 8px 12px; border-radius: 14px;
+        background: rgba(255, 255, 255, .25); font-size: 13px; color: #123;
+      }
+      button.capture {
+        display: block; margin: 20px 0; padding: 8px 24px; border: 0;
+        border-radius: 8px; background: #0d0; cursor: pointer; font-size: 14px;
+      }
+      #shot img { border: 1px dashed #d95350; }
+    </style>
+  </head>
+  <body>
+    <h1>#576: each frosted element keeps only what its blur can reach</h1>
+    <p class="intro">Every <code>backdrop-filter</code> is drawn from a copy of the page under it. The copy once held the whole page, so six panels made the capture seven pages heavy. Each copy now holds what its blur can reach and empty boxes for the rest, and the frost must look the same: stripes, text and the earlier panels under each panel, at the same place.</p>
+
+    <div id="target">
+        <section class="card"><h3>Item 0</h3><p>Some text for item 0, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 1</h3><p>Some text for item 1, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 2</h3><p>Some text for item 2, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 3</h3><p>Some text for item 3, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 4</h3><p>Some text for item 4, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 5</h3><p>Some text for item 5, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 6</h3><p>Some text for item 6, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 7</h3><p>Some text for item 7, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 8</h3><p>Some text for item 8, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 9</h3><p>Some text for item 9, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 10</h3><p>Some text for item 10, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 11</h3><p>Some text for item 11, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 12</h3><p>Some text for item 12, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 13</h3><p>Some text for item 13, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 14</h3><p>Some text for item 14, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 15</h3><p>Some text for item 15, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 16</h3><p>Some text for item 16, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 17</h3><p>Some text for item 17, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 18</h3><p>Some text for item 18, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 19</h3><p>Some text for item 19, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 20</h3><p>Some text for item 20, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 21</h3><p>Some text for item 21, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 22</h3><p>Some text for item 22, long enough to sit under a panel.</p></section>
+        <section class="card"><h3>Item 23</h3><p>Some text for item 23, long enough to sit under a panel.</p></section>
+        <div class="panel" style="left:20px;top:30px;backdrop-filter:blur(4px)">panel 0</div>
+        <div class="panel" style="left:50px;top:220px;backdrop-filter:blur(7px) saturate(1.8)">panel 1</div>
+        <div class="panel" style="left:80px;top:410px;backdrop-filter:blur(10px)">panel 2</div>
+        <div class="panel" style="left:20px;top:600px;backdrop-filter:blur(13px) saturate(1.8)">panel 3</div>
+        <div class="panel" style="left:50px;top:790px;backdrop-filter:blur(16px)">panel 4</div>
+        <div class="panel" style="left:80px;top:980px;backdrop-filter:blur(19px) saturate(1.8)">panel 5</div>
+      </div>
+
+    <button class="capture" id="btn">Capture</button>
+    <div id="shot"></div>
+
+    <script type="module">
+      import { snapdom } from '../dist/snapdom.mjs'
+
+      document.querySelector('#btn').addEventListener('click', async () => {
+        const img = await snapdom.toPng(document.querySelector('#target'))
+        document.querySelector('#shot').replaceChildren(img)
+      })
+    </script>
+  </body>
+</html>

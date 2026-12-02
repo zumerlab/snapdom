@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Flex items keep their used width as their floor (#581)</title>
+    <style>
+      body { font-family: Arial, Helvetica, sans-serif; padding: 20px; margin: 0; }
+      h1 { font-size: 18px; }
+      p.intro { font-size: 14px; color: #555; max-width: 62ch; }
+      .case { font: 12px/16px Arial, Helvetica, sans-serif; color: #555; margin: 0 0 4px; }
+      #target { width: 360px; padding: 12px; border: 1px dashed #ccc; display: grid; gap: 14px; }
+      #target i { display: block; }
+      #wrap { display: flex; flex-wrap: wrap; gap: 12px; width: 318px; }
+      #share, #six, #labels { display: flex; width: 300px; }
+      #six { width: 100px; flex-wrap: wrap; }
+      #six div { flex: 1; height: 14px; }
+      #labels { gap: 8px; font: 13px/18px Arial, Helvetica, sans-serif; }
+      #labels span { background: #eef2ff; padding: 2px 6px; white-space: nowrap; }
+      button.capture {
+        display: block; margin: 20px 0; padding: 8px 24px; border: 0;
+        border-radius: 8px; background: #0d0; cursor: pointer; font-size: 14px;
+      }
+      #shot img { border: 1px dashed #d95350; }
+    </style>
+  </head>
+  <body>
+    <h1>#581: a flex item does not shrink below its content</h1>
+    <p class="intro">An item of a flex row with <code>min-width: auto</code> was captured with <code>min-width: 0</code>. A <code>flex-basis: 0</code> item then lost its content floor: in a wrapping row it stayed on a line it does not fit, and in a nowrap row it took an equal share and squeezed its content. The items now keep their used width as the floor, so every row breaks and shares as on the page.</p>
+
+    <div id="target">
+      <div>
+        <p class="case">wrapping row: the blue item (200px of content) goes to a second line</p>
+        <div id="wrap">
+          <div style="width:170px;height:36px;background:red"></div>
+          <div style="flex:1 1 0%;background:blue"><i style="width:200px;height:36px"></i></div>
+        </div>
+      </div>
+      <div>
+        <p class="case">two flex:1 items, 250px and 10px of content: red keeps 250px</p>
+        <div id="share">
+          <div style="flex:1 1 0%;background:red"><i style="width:250px;height:20px"></i></div>
+          <div style="flex:1 1 0%;background:blue"><i style="width:10px;height:20px"></i></div>
+        </div>
+      </div>
+      <div>
+        <p class="case">six flex:1 items in a 100px wrapping row stay on one line</p>
+        <div id="six">
+          <div style="background:#e33"></div><div style="background:#36c"></div><div style="background:#3a3"></div>
+          <div style="background:#e33"></div><div style="background:#36c"></div><div style="background:#3a3"></div>
+        </div>
+      </div>
+      <div>
+        <p class="case">labels in a row keep their boxes</p>
+        <div id="labels"><span>Overview</span><span>Contact sales</span><span>Pricing</span><span>Docs</span></div>
+      </div>
+    </div>
+
+    <button class="capture" id="btn">Capture</button>
+    <div id="shot"></div>
+
+    <script type="module">
+      import { snapdom } from '../dist/snapdom.mjs'
+
+      document.querySelector('#btn').addEventListener('click', async () => {
+        const img = await snapdom.toPng(document.querySelector('#target'))
+        document.querySelector('#shot').replaceChildren(img)
+      })
+    </script>
+  </body>
+</html>

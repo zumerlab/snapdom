@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Frozen grid tracks keep their size (#583)</title>
+    <style>
+      body { font-family: Arial, Helvetica, sans-serif; padding: 20px; margin: 0; }
+      h1 { font-size: 18px; }
+      p.intro { font-size: 14px; color: #555; max-width: 62ch; }
+      .case { font: 12px/16px Arial, Helvetica, sans-serif; color: #555; margin: 0 0 4px; }
+      #target { width: 600px; background: #fff; padding-top: 10.5px; }
+      .row { display: grid; grid-template-columns: 1fr 100px; align-items: end; margin-bottom: 9.25px; }
+      .row h2 { margin: 0; font: 72px/1.05 Georgia, 'Times New Roman', serif; }
+      .row h2.small { font-size: 31px; }
+      .bar { height: 20.78125px; background: #000; }
+      .tracks { display: grid; grid-template-rows: 33.3px 1fr 41.7px; grid-template-columns: repeat(3, 1fr); height: 151.3px; gap: 3.3px; }
+      .tracks div { background: #36c; }
+      .tracks div:nth-child(2n) { background: #e33; align-self: end; height: 11.5px; }
+      button.capture {
+        display: block; margin: 20px 0; padding: 8px 24px; border: 0;
+        border-radius: 8px; background: #0d0; cursor: pointer; font-size: 14px;
+      }
+      #shot img { border: 1px dashed #d95350; }
+    </style>
+  </head>
+  <body>
+    <h1>#583: an end-aligned grid item is not painted a pixel higher</h1>
+    <p class="intro">Chromium prints a resolved grid track with six significant digits and floors it onto its 1/64px grid when it reads it back, so every frozen row came out 1/64px short. An <code>align-items: end</code> item in such a row moved up with it, and where its top sat at .5px it painted one pixel higher than on the page. The black bars must start on the same pixel row as on the page.</p>
+
+    <div id="target">
+      <div class="row">
+        <h2>Three lines<br>of heading<br>text here</h2>
+        <div class="bar"></div>
+      </div>
+      <div class="row">
+        <h2 class="small">Two lines<br>of smaller text</h2>
+        <div class="bar"></div>
+      </div>
+      <div class="tracks">
+        <div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div>
+      </div>
+    </div>
+
+    <button class="capture" id="btn">Capture</button>
+    <div id="shot"></div>
+
+    <script type="module">
+      import { snapdom } from '../dist/snapdom.mjs'
+
+      document.querySelector('#btn').addEventListener('click', async () => {
+        const img = await snapdom.toPng(document.querySelector('#target'))
+        document.querySelector('#shot').replaceChildren(img)
+      })
+    </script>
+  </body>
+</html>
