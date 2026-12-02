@@ -1343,7 +1343,13 @@ async function cloneVideo(node, sessionCache, options) {
   if (width > 0) img.style.width = `${width}px`
   if (height > 0) img.style.height = `${height}px`
   img.style.boxSizing = 'border-box'
-  img.style.objectFit = 'contain'
+  // The video's own fit, not a fixed 'contain', which outranked an author's cover or fill. The
+  // class inlineAllStyles writes carries the fit today, contain included, because the
+  // default-style probe reads `fill` for a video. Inline, the computed value keeps the img off
+  // its own default (fill) if the probe ever reads the video default (contain) and drops it
+  // from the class. object-position reaches the img through the class.
+  // Pinned by __tests__/core.clone.videoFit.test.js.
+  img.style.objectFit = getStyle(node).objectFit || 'contain'
 
   sessionCache.nodeMap.set(img, node)
   inlineAllStyles(node, img, sessionCache, options)
