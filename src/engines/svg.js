@@ -55,22 +55,51 @@ function bodyExtent(scroll, boxEnd, start, end) {
 }
 
 /**
- * The page's canvas colour and the element it comes from: <html>, or the body when <html>
+ * The page's canvas background and the element it comes from: <html>, or the body when <html>
  * paints no colour and no image (CSS Backgrounds 3, 2.11.2). The browser paints it over the
- * whole canvas, so a capture of either root puts it on the container, where it reaches the
+ * whole canvas, so a capture of either root paints it outside the clone, where it reaches the
  * margins, a clip window past the root's box and the left spill of a right-to-left page
- * (#594). Colour only: a propagated image keeps painting its element's box.
+ * (#594): the colour on the container, an image on canvasImageLayer.
  * Pinned by __tests__/snapdom.canvasBackground.test.js and __tests__/snapdom.rtl.test.js.
  * @param {Document} doc
- * @returns {{color: string, source: Element}|null}
+ * @returns {{color: string, image: boolean, source: Element, cs: CSSStyleDeclaration}|null}
  */
 function canvasBackground(doc) {
   const visible = (c) => c && c !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(c)
   const html = getStyle(doc.documentElement)
   const source = visible(html.backgroundColor) || html.backgroundImage !== 'none' || !doc.body
     ? doc.documentElement : doc.body
-  const color = getStyle(source).backgroundColor
-  return visible(color) ? { color, source } : null
+  const cs = source === doc.documentElement ? html : getStyle(source)
+  const color = visible(cs.backgroundColor) ? cs.backgroundColor : ''
+  const image = cs.backgroundImage !== 'none'
+  return color || image ? { color, image, source, cs } : null
+}
+
+/**
+ * The page's background image as a layer under the clone. The image is positioned in the box
+ * of <html>, or in the window when it is `fixed`, and tiles over the whole canvas from there:
+ * the layer spans that box and the capture together, and its padding leaves the box as its
+ * content box, the positioning area. A list of images takes the first one's attachment.
+ * @param {{cs: CSSStyleDeclaration}} canvas - from canvasBackground
+ * @param {string} image - the background-image to paint, inlined where the clone inlined it
+ * @param {{x: number, y: number, w: number, h: number}} area - the positioning area, in the container's pixels
+ * @param {number} foW
+ * @param {number} foH
+ * @returns {HTMLElement}
+ */
+function canvasImageLayer(canvas, image, area, foW, foH) {
+  const left = Math.min(0, area.x), top = Math.min(0, area.y)
+  const right = Math.max(foW, area.x + area.w), bottom = Math.max(foH, area.y + area.h)
+  const layer = document.createElement('div')
+  layer.style.cssText =
+    `position:absolute;z-index:-1;box-sizing:border-box;left:${left}px;top:${top}px;width:${right - left}px;height:${bottom - top}px;` +
+    `padding:${area.y - top}px ${right - area.x - area.w}px ${bottom - area.y - area.h}px ${area.x - left}px;` +
+    'background-origin:content-box;background-clip:border-box'
+  layer.style.backgroundImage = image
+  for (const p of ['background-size', 'background-position', 'background-repeat']) {
+    layer.style.setProperty(p, canvas.cs.getPropertyValue(p))
+  }
+  return layer
 }
 
 /** A style signature (getStyleKey, utils/css.js) holding something that paints past the box. */
@@ -655,7 +684,11 @@ export async function composeAndSerialize(state, ex) {
     // right-aligned the clone 8px off the padding offset.
     // Pinned by __tests__/snapdom.rtlPage.test.js.
     ';direction:ltr !important' +
-    (canvas ? `;background-color:${canvas.color} !important` : '')
+    (canvas?.color ? `;background-color:${canvas.color} !important` : '') +
+    // The image layer sits at z -1, above the container's colour and under the clone, and is
+    // placed from the container: WebKit places it from the svg viewport otherwise, wrong once a
+    // clip gives the foreignObject a negative origin.
+    (canvas?.image ? ';isolation:isolate !important;position:relative !important' : '')
 
   if (bodyRoom && (padL !== bodyRoom.left || padT !== bodyRoom.top) && signatures) {
     anchorPagePositioned(state.element, state.nodeMap, signatures, state.styleCache,
@@ -667,17 +700,33 @@ export async function composeAndSerialize(state, ex) {
   fo.appendChild(container)
 
   const serializer = new XMLSerializer()
-  // The container paints the canvas colour, so the element it came from must not paint it
+  // The container paints the canvas background, so the element it came from must not paint it
   // again: a translucent colour came out twice as dense (body rgba(200,0,0,.4): alpha 163
-  // for 102). Set before the line-break copy is taken; the clone is retained, so its own value
-  // comes back after the serialization.
+  // for 102). Set before the line-break copy is taken; the clone is retained, so its own
+  // values come back after the serialization.
   let painted = null
   if (canvas) {
     if (canvas.source === state.element) painted = state.clone
     else for (const [clone, source] of state.nodeMap) if (source === canvas.source) { painted = clone; break }
   }
-  const ownColor = painted && [painted.style.getPropertyValue('background-color'), painted.style.getPropertyPriority('background-color')]
-  if (painted) painted.style.setProperty('background-color', 'transparent', 'important')
+  const own = painted && ['background-color', 'background-image'].map((p) =>
+    [p, painted.style.getPropertyValue(p), painted.style.getPropertyPriority(p)])
+  let imageLayer = null
+  if (canvas?.image) {
+    // Rects are in window pixels, the container's in the root's own (zoom on <html>).
+    const z = state.element.currentCSSZoom || 1
+    const hr = elDoc.documentElement.getBoundingClientRect()
+    const fixed = canvas.cs.backgroundAttachment.startsWith('fixed')
+    const area = fixed
+      ? { x: padL - rect.left / z, y: padT - rect.top / z, w: elDoc.documentElement.clientWidth, h: elDoc.documentElement.clientHeight }
+      : { x: padL - (rect.left - hr.left) / z, y: padT - (rect.top - hr.top) / z, w: hr.width / z, h: hr.height / z }
+    imageLayer = canvasImageLayer(canvas, (painted && painted.style.backgroundImage) || canvas.cs.backgroundImage, area, foW, foH)
+    container.insertBefore(imageLayer, state.clone)
+  }
+  if (painted) {
+    if (canvas.color) painted.style.setProperty('background-color', 'transparent', 'important')
+    if (canvas.image) painted.style.setProperty('background-image', 'none', 'important')
+  }
   // Under a fractional layout zoom a line can come out wider or narrower than on the page and
   // break a word early or pull one up: serialize a copy that keeps the page's line breaks where
   // they are at risk, and leave the clone as it is. A whole zoom keeps the page's grid (432
@@ -691,7 +740,7 @@ export async function composeAndSerialize(state, ex) {
     }
   }
   const foString = serializer.serializeToString(tree)
-  if (painted) painted.style.setProperty('background-color', ownColor[0], ownColor[1])
+  if (painted) for (const [p, value, priority] of own) painted.style.setProperty(p, value, priority)
   const wantsSize = hasW || hasH
 
   // `contentX/contentY` locate the capture box in the viewBox; `(vbW - w0) / 2` is wrong under

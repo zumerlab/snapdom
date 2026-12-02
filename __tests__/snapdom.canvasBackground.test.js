@@ -55,3 +55,35 @@ it('a translucent page colour is painted once', async () => {
     expect([...alphas].every((a) => Math.abs(a - 102) <= 1) && alphas.size > 0, `${target}: ${[...alphas]}`).toBe(true)
   }
 })
+
+// WebKit paints this red with 1 in blue.
+const red = ([r, g, b, a]) => r === 255 && g === 0 && b <= 1 && a === 255
+const BAND = 'linear-gradient(rgb(255,0,0),rgb(255,0,0)) no-repeat'
+
+it('a fixed page image is placed in the window, past the root\'s box', async () => {
+  const doc = await page(`html,body{height:100%}body{background:${BAND} fixed left bottom / 100% 100px}`, 60)
+  doc.defaultView.scrollTo(0, 1500)
+  for (const target of ['documentElement', 'body']) {
+    const canvas = await snapdom.toCanvas(doc[target], { ...OPTIONS, clip: 'viewport' })
+    expect(red(pixel(canvas, 4, 590)), target).toBe(true)
+    expect(red(pixel(canvas, 4, 505)), target).toBe(true)
+    expect(pixel(canvas, 4, 495)[3], target).toBe(0)
+  }
+})
+
+it('a page image declared on the body is positioned in the box of <html>', async () => {
+  const doc = await page(`body{background:${BAND} 0 0 / 6px 6px}`, 3)
+  const canvas = await snapdom.toCanvas(doc.documentElement, OPTIONS)
+  expect(red(pixel(canvas, 2, 2))).toBe(true)
+  expect(pixel(canvas, 9, 9)[3]).toBe(0)
+})
+
+it('a page image tiles below a page shorter than the window', async () => {
+  const doc = await page('body{margin:0;background:linear-gradient(rgb(255,0,0) 50%,rgb(0,0,255) 50%)}.row{margin:0}', 1)
+  const canvas = await snapdom.toCanvas(doc.documentElement, OPTIONS)
+  // The two bands repeat every height of the box of <html>, down the window.
+  const period = doc.documentElement.getBoundingClientRect().height
+  expect(period).toBeLessThan(100)
+  expect(red(pixel(canvas, 4, Math.round(period * 5.25)))).toBe(true)
+  expect(pixel(canvas, 4, Math.round(period * 5.75))).toEqual([0, 0, 255, 255])
+})
