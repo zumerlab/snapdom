@@ -1,5 +1,17 @@
 # Plugin changes
 
+## 6.0.1
+
+> 2 December 2026
+
+**Fixes**
+
+- **core:** a capture of &lt;html&gt; keeps the margins inside it [`#586`](https://github.com/zumerlab/snapdom/pull/586)
+
+**Chores**
+
+- **plugins:** require SnapDOM 3.9.0 [`9d44fcb`](https://github.com/zumerlab/snapdom/commit/9d44fcb498b1cc0022861de179c046f0f702e408)
+
 ## 6.0.0
 
 > 17 November 2026
