@@ -373,12 +373,14 @@ function extractSrcUrls(srcValue, baseHref) {
   return urls
 }
 
-/** cache.resource key of a font file that failed to load: `{ n, until }`, the failed
- *  attempts in a row and when the next one may start. */
+/** cache.resource key of a font file that failed to load: `{ n, at, until }`, the failed
+ *  attempts in a row, when the last one was made and when the next one may start. */
 const MISS_PREFIX = 'fonts-miss::'
+/** How long snapFetch answers a failed URL from its error memo (its `errorTTL` default). */
+const FETCH_ERROR_TTL = 8000
 /** A file is asked for again at once after its first failure (snapFetch already holds an
  *  error for 8 s); from the second in a row it is left alone for 16 s, 32 s, then 60 s. */
-const missDelay = (n) => (n < 2 ? 0 : Math.min(8000 * 2 ** (n - 1), 60000))
+const missDelay = (n) => (n < 2 ? 0 : Math.min(FETCH_ERROR_TTL * 2 ** (n - 1), 60000))
 
 /**
  * A font file as a data: URL, from cache.resource or fetched. Null when it cannot be loaded.
@@ -413,9 +415,15 @@ async function fontDataURL(src, useProxy, debug) {
   }
   if (attempted && store) {
     const n = (miss?.n || 0) + 1
-    store.set(missKey, { n, until: Date.now() + missDelay(n) })
+    store.set(missKey, { n, at: Date.now(), until: Date.now() + missDelay(n) })
   }
   return null
+}
+
+/** When a file that just came back null can be asked for again with a new request. */
+function fontRetryAt(src) {
+  const miss = cache.resource?.get(MISS_PREFIX + src)
+  return miss ? Math.max(miss.until, miss.at + FETCH_ERROR_TTL) : Date.now() + FETCH_ERROR_TTL
 }
 
 /**
@@ -456,9 +464,10 @@ function recipeSrcFace(head, src, tail) {
  * @param {ReturnType<typeof recipeFace>[]} recipe
  * @param {string} useProxy
  * @param {boolean} debug
+ * @param {{retryAt?: number}} [report] - gets the earliest time a file that failed can be asked for again
  * @returns {Promise<string>}
  */
-async function assembleFaces(recipe, useProxy, debug) {
+async function assembleFaces(recipe, useProxy, debug, report) {
   let css = ''
   for (const face of recipe) {
     let out = ''
@@ -466,9 +475,10 @@ async function assembleFaces(recipe, useProxy, debug) {
     for (const part of face.parts) {
       if (typeof part === 'string') { out += part; continue }
       const data = part.url.startsWith('data:') ? part.url : await fontDataURL(part.url, useProxy, debug)
-      if (data != null) out += `url(${data})`
-      else if (face.optional) { whole = false; break }
-      else out += part.token
+      if (data != null) { out += `url(${data})`; continue }
+      if (report) report.retryAt = Math.min(report.retryAt ?? Infinity, fontRetryAt(part.url))
+      if (face.optional) { whole = false; break }
+      out += part.token
     }
     if (whole) css += out
   }
@@ -670,6 +680,8 @@ function buildFontsCacheKey(required, exclude, localFonts, useProxy, fontStylesh
  * @param {string[]} [options.fontStylesheetDomains=[]] - extra domains whose cross-origin CSS is fetched (#309)
  * @param {RegExp[]} [options.iconMatchers=[]] - this capture's `iconFonts`, compiled (context.__iconMatchers)
  * @param {Document} [options.doc=document] - the element's ownerDocument, so an iframe's own fonts are found (#441)
+ * @param {{retryAt?: number}} [options.report] - out: `retryAt`, set when a font file failed, is
+ *   the time (ms) a later capture can ask for it again. Burst lets its memo go at that time.
  * @returns {Promise<string>} inlined @font-face CSS, '' when nothing is needed
  */
 export async function embedCustomFonts({
@@ -682,6 +694,7 @@ export async function embedCustomFonts({
   iconMatchers = [],
   doc = document,
   debug = false,
+  report = undefined,
 } = {}) {
   // ---------- Normalize inputs ----------
   if (!(required instanceof Set)) required = new Set()
@@ -763,7 +776,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   // Also drops the recipes of an older style environment before anything is looked up.
   const book = fontBook(doc, envEpoch)
   const known = cache.resource?.get(cacheKey)
-  if (Array.isArray(known)) return assembleFaces(known, useProxy, debug)
+  if (Array.isArray(known)) return assembleFaces(known, useProxy, debug, report)
 
   // ---- Ensure only likely @import font styles become reachable (<link>), avoid noise ----
   const importUrls = []
@@ -1101,7 +1114,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   // ---------- Remember the recipe, return its CSS ----------
   // An empty result is not remembered: a stylesheet still loading would stay missing.
   const recipe = uniqueFaces(faces, book)
-  const css = await assembleFaces(recipe, useProxy, debug)
+  const css = await assembleFaces(recipe, useProxy, debug, report)
   if (css) rememberRecipe(doc, envEpoch, cacheKey, recipe)
   return css
 }
