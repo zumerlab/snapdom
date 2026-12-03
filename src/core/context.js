@@ -61,7 +61,7 @@ const IMAGE_FORMATS = new Set(['png', 'jpeg', 'jpg', 'webp', 'svg'])
  * @param {RegExp|((prop: string) => boolean)} [options.excludeStyleProps] - Skip props when snapshotting (#348). e.g. /^--/ to exclude CSS vars
  * @param {boolean} [options.compress=true] - Downsample inlined raster images to their visible resolution (display box × scale × dpr), preserving the source codec. `false` is internal, for benchmarks that measure the uncompressed pipeline.
  * @param {boolean} [options.resolvePicturePlaceholders=true] - v2 compat, undocumented in v3
- * @returns {Object} the context; also carries the compiled `shouldExclude` and the internal `__iconMatchers`, `__explicitFormat`, `__styleShare`
+ * @returns {Object} the context; also carries the compiled `shouldExclude` and the internal `__iconMatchers`, `__explicitFormat`, `__styleShare`, `__raster`
  */
 export function createContext(options = {}) {
   const rawTypeFormat = typeof options.type === 'string' && IMAGE_FORMATS.has(options.type.toLowerCase())
@@ -197,6 +197,10 @@ export function createContext(options = {}) {
     // 'html-in-canvas' opts into the WICG html-in-canvas engine when the browser has it (Chrome
     // 157+, see src/engines/htmlInCanvas.js); anything else uses the svg pipeline.
     engine: options.engine,
+    // Internal: set by the shortcuts that hand back pixels only (snapdom.toPng and the like)
+    // where the browser has drawElementImage. captureDOM may then paint a font-heavy capture
+    // with the native engine (nativeForFonts); nothing else reads it.
+    __raster: options.__raster === true,
     // Forces one fresh capture and clears lower style caches, for changes with no browser
     // signal, notably programmatic CSSOM edits. Frame sources bypass.
     invalidate: options.invalidate ?? false,
