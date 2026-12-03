@@ -6,8 +6,9 @@
  *
  * Contracts: a remote url() never reaches the emitted CSS (it is inert inside a
  * foreignObject). A used family never ends the scan with zero faces (#478). Descriptors the
- * source did not declare are never invented (#479). The result is memoized per document,
- * codepoint set and option bag, never across them.
+ * source did not declare are never invented (#479). What is memoized per document, codepoint
+ * set and option bag is the list of faces, never the CSS built from it: that text holds every
+ * font file and is put together again for each capture from the files cached by URL (#598).
  * @module fonts
  */
 
@@ -372,51 +373,196 @@ function extractSrcUrls(srcValue, baseHref) {
   return urls
 }
 
+/** cache.resource key of a font file that failed to load: `{ n, until }`, the failed
+ *  attempts in a row and when the next one may start. */
+const MISS_PREFIX = 'fonts-miss::'
+/** A file is asked for again at once after its first failure (snapFetch already holds an
+ *  error for 8 s); from the second in a row it is left alone for 16 s, 32 s, then 60 s. */
+const missDelay = (n) => (n < 2 ? 0 : Math.min(8000 * 2 ** (n - 1), 60000))
+
 /**
  * A font file as a data: URL, from cache.resource or fetched. Null when it cannot be loaded.
  * `cache.resource` is FIFO-capped, so having seen the URL before proves nothing: a miss
  * refetches, because a live url() left in place is inert inside a foreignObject.
+ * Every capture comes through here for every file it embeds, so a file that keeps failing
+ * backs off (missDelay) and one that loads again is embedded again.
+ * Pinned by __tests__/module.fonts.failedFile.test.js.
  * @param {string} src
  * @param {string} useProxy
  * @param {boolean} debug
  * @returns {Promise<string|null>}
  */
 async function fontDataURL(src, useProxy, debug) {
-  if (cache.resource?.has(src)) return cache.resource.get(src)
+  const store = cache.resource
+  if (store?.has(src)) return store.get(src)
+  const missKey = MISS_PREFIX + src
+  const miss = store?.get(missKey)
+  if (miss && Date.now() < miss.until) return null
+  // An answer from snapFetch's own error memo is not a new attempt.
+  let attempted = true
   try {
     const r = await snapFetch(src, { as: 'dataURL', useProxy })
     if (r.ok && typeof r.data === 'string') {
-      cache.resource?.set(src, r.data)
+      if (miss) store.delete(missKey)
+      store?.set(src, r.data)
       return r.data
     }
+    attempted = !r.fromCache
   } catch {
     debugWarn({ debug }, 'Couldn\'t load font file:', src)
+  }
+  if (attempted && store) {
+    const n = (miss?.n || 0) + 1
+    store.set(missKey, { n, until: Date.now() + missDelay(n) })
   }
   return null
 }
 
 /**
- * Replace every url() in a @font-face block with its payload as a data: URL; a failed fetch
- * leaves the url() and warns. Do not also test the URL with isIconFont (callers drop icon
- * families by name): its loose `/icon/` matched `fonts.gstatic.com/s/delagothicone/` and
- * "Dela Gothic One" rendered in the fallback font (#508).
- * Pinned by __tests__/module.fonts.evictedResource.test.js.
- * @param {string} cssBlock
+ * One face of a recipe: its @font-face block cut at every url(), so the CSS is put together
+ * by joining the pieces with the files. A relative URL resolves against `baseHref`. Do not
+ * also test the URL with isIconFont (callers drop icon families by name): its loose `/icon/`
+ * matched `fonts.gstatic.com/s/delagothicone/` and "Dela Gothic One" rendered in the fallback
+ * font (#508).
+ * @param {string} block
  * @param {string} baseHref
- * @param {string} [useProxy='']
- * @returns {Promise<string>}
+ * @returns {{block:string, baseHref:string, parts:Array<string|{url:string, token:string}>, optional:boolean}}
  */
-async function inlineUrlsInCssBlock(cssBlock, baseHref, useProxy = '', debug = false) {
-  let out = cssBlock
-  for (const m of cssBlock.matchAll(URL_RE)) {
+function recipeFace(block, baseHref) {
+  const parts = []
+  let last = 0
+  for (const m of block.matchAll(URL_RE)) {
     const raw = extractURL(m[0])
     if (!raw) continue
-    const abs = raw.startsWith('http') || raw.startsWith('data:') ? raw : normalizeUrl(raw, baseHref)
+    const url = raw.startsWith('http') || raw.startsWith('data:') ? raw : normalizeUrl(raw, baseHref)
+    parts.push(block.slice(last, m.index), { url, token: m[0] })
+    last = m.index + m[0].length
+  }
+  parts.push(block.slice(last))
+  return { block, baseHref, parts, optional: false }
+}
 
-    const b64 = await fontDataURL(abs, useProxy, debug)
-    if (b64 != null) out = out.replace(m[0], `url(${b64})`)
+/** A face whose source is given as a bare URL (localFonts, FontFace._snapdomSrc), fetched as
+ *  written. `optional`: with no file there is no face, where a stylesheet face keeps its url(). */
+function recipeSrcFace(head, src, tail) {
+  return { block: `${head}url(${src})${tail}`, baseHref: '', parts: [head, { url: src, token: '' }, tail], optional: true }
+}
+
+/**
+ * The CSS of a recipe, every file inlined as a data: URL. A file that cannot be loaded leaves
+ * its url() as written, or drops an optional face. The text is not kept anywhere: it is as
+ * large as the font files together.
+ * Pinned by __tests__/module.fonts.evictedResource.test.js.
+ * @param {ReturnType<typeof recipeFace>[]} recipe
+ * @param {string} useProxy
+ * @param {boolean} debug
+ * @returns {Promise<string>}
+ */
+async function assembleFaces(recipe, useProxy, debug) {
+  let css = ''
+  for (const face of recipe) {
+    let out = ''
+    let whole = true
+    for (const part of face.parts) {
+      if (typeof part === 'string') { out += part; continue }
+      const data = part.url.startsWith('data:') ? part.url : await fontDataURL(part.url, useProxy, debug)
+      if (data != null) out += `url(${data})`
+      else if (face.optional) { whole = false; break }
+      else out += part.token
+    }
+    if (whole) css += out
+  }
+  return css
+}
+
+/** Recipes kept per document: enough for the elements and texts a page alternates between,
+ *  and few enough that several documents leave cache.resource (150) room for the files. */
+const MAX_RECIPES = 32
+/** Distinct faces a document's recipes share before the table starts over. */
+const MAX_SHARED_FACES = 512
+
+/**
+ * What embedCustomFonts remembers for one document, under the current `cache.resource` map:
+ * the keys of its recipes, so they stay few and leave with their style environment, and the
+ * faces those recipes share. Replacing or clearing `cache.resource` forgets all of it. Null
+ * when `envEpoch` is older than the document's (a capture that outlived a stylesheet change).
+ */
+const _fontBooks = new WeakMap()
+function fontBook(doc, envEpoch) {
+  const store = cache.resource
+  if (!store) return null
+  let docs = _fontBooks.get(store)
+  if (!docs) _fontBooks.set(store, docs = new WeakMap())
+  let book = docs.get(doc)
+  if (book && envEpoch < book.epoch) return null
+  if (!book || book.epoch !== envEpoch) {
+    // The epoch is in every key, so the old recipes can never be read again.
+    if (book) for (const key of book.keys) store.delete(key)
+    docs.set(doc, book = { epoch: envEpoch, keys: [], faces: new Map() })
+  }
+  return book
+}
+
+/** A short stand-in for a data: URL in the dedupe keys of one recipe. Equal strings get the
+ *  same id; they are compared whole, bucketed by length, so the megabytes are never hashed or
+ *  copied. */
+function payloadId(payloads, data) {
+  let bucket = payloads.get(data.length)
+  if (!bucket) payloads.set(data.length, bucket = [])
+  let i = bucket.indexOf(data)
+  if (i < 0) i = bucket.push(data) - 1
+  return `data#${data.length}.${i}`
+}
+
+/**
+ * Drop repeated faces and share the rest with the document's other recipes. Two faces are
+ * the same when family, weight, style, stretch, unicode-range and the sorted sources (URL, or
+ * the file itself for a data: one) all agree; the first one stays. Sharing matters for a
+ * stylesheet with its fonts inlined: every scan reads those blocks out as new strings.
+ */
+function uniqueFaces(faces, book) {
+  const payloads = new Map()
+  const seen = new Set()
+  const out = []
+  for (let face of faces) {
+    const { block } = face
+    const sources = face.parts
+      .filter((part) => typeof part !== 'string')
+      .map((part) => (part.url.startsWith('data:') ? payloadId(payloads, part.url) : part.url))
+    const key = [
+      String(pickAllFamilies(getFontFaceDeclaration(block, 'font-family'))[0] || '').toLowerCase(),
+      getFontFaceDeclaration(block, 'font-weight', '400'),
+      getFontFaceDeclaration(block, 'font-style', 'normal'),
+      getFontFaceDeclaration(block, 'font-stretch', '100%'),
+      getFontFaceDeclaration(block, 'unicode-range').toLowerCase(),
+      sources.length ? sources.sort().join('|') : getFontFaceDeclaration(block, 'src').toLowerCase(),
+    ].join('|')
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (book) {
+      // Long blocks (inlined fonts) are looked up by a sample and then compared whole.
+      const id = `${face.baseHref}\n${block.length}\n${block.length > 2048 ? block.slice(0, 1024) + block.slice(-1024) : block}`
+      const known = book.faces.get(id)
+      if (known && known.block === block && known.optional === face.optional) face = known
+      else {
+        if (book.faces.size >= MAX_SHARED_FACES) book.faces.clear()
+        book.faces.set(id, face)
+      }
+    }
+    out.push(face)
   }
   return out
+}
+
+/** Keep a recipe under its key, and the document within MAX_RECIPES of them. */
+function rememberRecipe(doc, envEpoch, key, recipe) {
+  const book = fontBook(doc, envEpoch)
+  if (!book) return
+  if (!cache.resource.has(key)) {
+    book.keys.push(key)
+    if (book.keys.length > MAX_RECIPES) cache.resource.delete(book.keys.shift())
+  }
+  cache.resource.set(key, recipe)
 }
 
 /** The script a unicode-range covers, for the `excludeFonts.subsets` knob: vietnamese,
@@ -457,44 +603,6 @@ function buildSimpleExcluder(ex = {}) {
   }
 }
 
-/** Drop repeated @font-face blocks from the emitted CSS. Two blocks are the same face when
- *  family, weight, style, stretch, unicode-range and the sorted src URLs all agree; the
- *  first one stays. */
-function dedupeFontFaces(cssText) {
-  const seen = new Set()
-  const out = []
-
-  for (const block of cssText.match(FACE_RE) || []) {
-    const familyRaw = getFontFaceDeclaration(block, 'font-family')
-    const family = pickAllFamilies(familyRaw)[0]
-    const weightSpec = getFontFaceDeclaration(block, 'font-weight', '400')
-    const styleSpec = getFontFaceDeclaration(block, 'font-style', 'normal')
-    const stretchSpec = getFontFaceDeclaration(block, 'font-stretch', '100%')
-    const urange = getFontFaceDeclaration(block, 'unicode-range')
-    const srcRaw = getFontFaceDeclaration(block, 'src')
-
-    const urls = extractSrcUrls(srcRaw, location.href)
-    const srcPart = urls.length
-      ? urls.map(u => String(u).toLowerCase()).sort().join('|')
-      : srcRaw.toLowerCase()
-
-    const key = [
-      String(family || '').toLowerCase(),
-      weightSpec, styleSpec, stretchSpec,
-      urange.toLowerCase(),
-      srcPart
-    ].join('|')
-
-    if (!seen.has(key)) {
-      seen.add(key)
-      out.push(block)
-    }
-  }
-
-  let i = 0
-  return cssText.replace(FACE_RE, () => out[i++] || '')
-}
-
 // Doc identity for the cache key below: same-origin documents (parent and iframe) can share
 // stylesheet hrefs, so each Document instance gets its own id.
 const _docIds = new WeakMap()
@@ -506,8 +614,8 @@ function docCacheId(doc) {
 }
 
 /**
- * The cache.resource key for an embed result. Every input that changes the emitted CSS is in
- * it; one left out served one capture's CSS to another. Pinned by
+ * The cache.resource key for a capture's recipe. Every input that changes the chosen faces is
+ * in it; one left out served one capture's faces to another. Pinned by
  * __tests__/module.fonts.iframe.test.js and the digest collision case in
  * __tests__/regression.reviewP1.test.js.
  */
@@ -650,10 +758,12 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   // Wire this document before draining so direct/iframe callers also see same-task edits.
   getStyleEnvEpoch(doc)
   flushStyleInvalidations()
-  const cacheKey = buildFontsCacheKey(required, exclude, localFonts, useProxy, fontStylesheetDomains, doc, usedCodepoints, iconMatchers, getStyleEnvEpoch(doc))
-  if (cache.resource?.has(cacheKey)) {
-    return cache.resource.get(cacheKey)
-  }
+  const envEpoch = getStyleEnvEpoch(doc)
+  const cacheKey = buildFontsCacheKey(required, exclude, localFonts, useProxy, fontStylesheetDomains, doc, usedCodepoints, iconMatchers, envEpoch)
+  // Also drops the recipes of an older style environment before anything is looked up.
+  const book = fontBook(doc, envEpoch)
+  const known = cache.resource?.get(cacheKey)
+  if (Array.isArray(known)) return assembleFaces(known, useProxy, debug)
 
   // ---- Ensure only likely @import font styles become reachable (<link>), avoid noise ----
   const importUrls = []
@@ -689,11 +799,13 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
     })))
   }
 
-  let finalCSS = ''
+  // The recipe: every face this capture embeds, in the order it is emitted. Nothing is fetched
+  // while the stylesheets are read.
+  const faces = []
 
   // #478: a required family never ends the scan with zero faces. `coveredFamilies` holds the
-  // families a strict match satisfied; `provisionalFaces` the faces it rejected, un-inlined,
-  // so the fallback below costs nothing unless it is needed.
+  // families a strict match satisfied; `provisionalFaces` the faces it rejected, held for the
+  // fallback below.
   const coveredFamilies = new Set()
   const provisionalFaces = []
   // Tier-2 faces wait for the scan to end, when `exactCover` knows which used codepoints the
@@ -752,7 +864,8 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
       // Flatten nested @import and rewrite relative urls per-level using link.href as base
       cssText = await inlineImportsAndRewrite(cssText, link.href, useProxy, debug)
 
-      let facesOut = ''
+      // Joins the recipe only once the whole sheet has been read without an error.
+      const sheetFaces = []
       for (const face of cssText.match(FACE_RE) || []) {
         const famRaw = getFontFaceDeclaration(face, 'font-family')
         const family = pickAllFamilies(famRaw)[0]
@@ -774,20 +887,17 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
         if (exclude && simpleExcluder(meta, ranges)) continue
 
         // Far from the request, but this family is used: hold it in case nothing closer
-        // shows up (#478). Held raw, so a family that IS covered costs no extra fetch.
-        const held = { family: family.toLowerCase(), block: face, srcRaw, baseHref: link.href }
+        // shows up (#478).
+        const held = { family: family.toLowerCase(), block: face, baseHref: link.href }
         if (!match) { provisionalFaces.push(held); continue }
         if (match.near.length) { nearFaces.push({ ...held, near: match.near, ranges }); continue }
         coverExact(match.exact, ranges)
         coveredFamilies.add(family.toLowerCase())
 
-        const newFace = /url\(/i.test(srcRaw)
-          ? await inlineUrlsInCssBlock(face, link.href, useProxy, debug)
-          : face
-        facesOut += newFace
+        sheetFaces.push(recipeFace(face, link.href))
       }
 
-      if (facesOut.trim()) finalCSS += facesOut
+      faces.push(...sheetFaces)
     } catch {
       debugWarn({ debug }, 'Couldn\'t read stylesheet:', link.href)
     }
@@ -895,7 +1005,6 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
           provisionalFaces.push({
             family: family.toLowerCase(),
             block: `@font-face{font-family:${familyDecl};src:${srcRaw};${descriptors}}`,
-            srcRaw,
             baseHref: baseHref || location.href,
           })
           continue
@@ -904,7 +1013,6 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
           nearFaces.push({
             family: family.toLowerCase(),
             block: `@font-face{font-family:${familyDecl};src:${srcRaw};${descriptors}}`,
-            srcRaw,
             baseHref: baseHref || location.href,
             near: match.near,
             ranges,
@@ -913,12 +1021,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
         }
         coverExact(match.exact, ranges)
         coveredFamilies.add(family.toLowerCase())
-        if (/url\(/i.test(srcRaw)) {
-          const inlinedSrc = await inlineUrlsInCssBlock(srcRaw, baseHref || location.href, useProxy, debug)
-          finalCSS += `@font-face{font-family:${familyDecl};src:${inlinedSrc};${descriptors}}`
-        } else {
-          finalCSS += `@font-face{font-family:${familyDecl};src:${srcRaw};${descriptors}}`
-        }
+        faces.push(recipeFace(`@font-face{font-family:${familyDecl};src:${srcRaw};${descriptors}}`, baseHref || location.href))
       }
     }
   }
@@ -950,9 +1053,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
     })
     if (!paints) continue
     coveredFamilies.add(n.family)
-    finalCSS += /url\(/i.test(n.srcRaw)
-      ? await inlineUrlsInCssBlock(n.block, n.baseHref, useProxy, debug)
-      : n.block
+    faces.push(recipeFace(n.block, n.baseHref))
   }
 
   // ---------- 2b) Families the strict filter left empty (#478) ----------
@@ -960,9 +1061,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   // (closest face, weight and stretch synthesized), so dropping it fell back to a system font.
   for (const p of provisionalFaces) {
     if (coveredFamilies.has(p.family)) continue
-    finalCSS += /url\(/i.test(p.srcRaw)
-      ? await inlineUrlsInCssBlock(p.block, p.baseHref, useProxy, debug)
-      : p.block
+    faces.push(recipeFace(p.block, p.baseHref))
   }
 
   // ---------- 3) document.fonts with _snapdomSrc ----------
@@ -979,9 +1078,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
         continue
       }
 
-      const b64 = String(f._snapdomSrc).startsWith('data:') ? f._snapdomSrc : await fontDataURL(f._snapdomSrc, useProxy, debug)
-      if (b64 == null) continue
-      finalCSS += `@font-face{font-family:'${fam}';src:url(${b64});font-style:${f.style || 'normal'};font-weight:${f.weight || 'normal'};}`
+      faces.push(recipeSrcFace(`@font-face{font-family:'${fam}';src:`, String(f._snapdomSrc), `;font-style:${f.style || 'normal'};font-weight:${f.weight || 'normal'};}`))
     }
   } catch {}
 
@@ -998,17 +1095,15 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
     const stretch = font.stretchPct != null ? `${font.stretchPct}%` : '100%'
     const src = String(font.src || '')
 
-    const b64 = src.startsWith('data:') ? src : await fontDataURL(src, useProxy, debug)
-    if (b64 == null) continue
-    finalCSS += `@font-face{font-family:'${family}';src:url(${b64});font-style:${style};font-weight:${weight};font-stretch:${stretch};}`
+    faces.push(recipeSrcFace(`@font-face{font-family:'${family}';src:`, src, `;font-style:${style};font-weight:${weight};font-stretch:${stretch};}`))
   }
 
-  // ---------- Cache + return ----------
-  if (finalCSS) {
-    finalCSS = dedupeFontFaces(finalCSS)
-    cache.resource?.set(cacheKey, finalCSS)
-  }
-  return finalCSS
+  // ---------- Remember the recipe, return its CSS ----------
+  // An empty result is not remembered: a stylesheet still loading would stay missing.
+  const recipe = uniqueFaces(faces, book)
+  const css = await assembleFaces(recipe, useProxy, debug)
+  if (css) rememberRecipe(doc, envEpoch, cacheKey, recipe)
+  return css
 }
 
 // Collectors for required variants and used codepoints

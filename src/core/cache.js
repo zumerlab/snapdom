@@ -41,7 +41,8 @@ class EvictingMap extends Map {
  * The global caches. Who writes each one:
  *  - image ........ <img> data URLs by source URL (images.js)
  *  - background ... background-image data URLs by URL (utils/image.js)
- *  - resource ..... blob: URL contents (clone.helpers resolveBlobUrl; fonts.js reads it)
+ *  - resource ..... blob: URL contents (clone.helpers resolveBlobUrl); font files by URL, the
+ *                    recipe of each capture's faces and the files that failed (fonts.js)
  *  - defaultStyle . per-tag UA defaults from the sandbox (utils/css.js)
  *  - baseStyle .... base reset CSS per tag set, with the universe that pruned it (capture.helpers)
  *  - compress ..... downsampled images (compress.js), see below
