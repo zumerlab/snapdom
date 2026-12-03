@@ -53,7 +53,7 @@ async function card(kb) {
 }
 
 const OPTS = { dpr: 1, embedFonts: true, burst: false }
-const LARGE = 600
+const LARGE = 1200
 const SMALL = 20
 
 function centre(canvas) {

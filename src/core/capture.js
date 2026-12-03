@@ -54,10 +54,13 @@ function collectResolveNodeHooks(options) {
 }
 
 /** The font embed (characters of @font-face CSS) from which a pixels-only capture goes to the
- *  native engine. An svg image decodes its fonts on every raster, about 0.06 ms per KB, and
- *  the native paint waits for a frame, 17 to 35 ms: below this the svg engine is the faster
- *  one (Chromium 158, 2026-12-03). */
-const NATIVE_FONTS_MIN = 500000
+ *  native engine. An svg image decodes its fonts on every raster and the native paint waits
+ *  for a frame, so the svg engine is the faster one below some size. Chrome 158, 2026-12-03,
+ *  a feed of 8 and of 40 rows: on an Apple M5 svg costs 0.017 ms per KB against 18 ms
+ *  native, even at 1 MB (at 530 KB svg took 10.4 ms); in a container 0.06 ms per KB
+ *  against 17 to 35 ms, even near 500 KB. Set at the faster machine's crossing, so no machine
+ *  measured pays for the switch. */
+const NATIVE_FONTS_MIN = 1000000
 
 /**
  * Whether this capture is painted by the native engine without being asked: it can only be
