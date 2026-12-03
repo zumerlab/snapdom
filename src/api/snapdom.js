@@ -22,6 +22,7 @@ import { bindCapture, noteCapture, preCapture } from './preCapture.js'
 import { markInternalNode } from '../utils/ownership.js'
 import { fileSvgText } from '../utils/helpers.js'
 import { restoreCompressedAssets } from '../modules/compress.js'
+import { hasDrawApi } from '../engines/htmlInCanvas.js'
 
 /**
  * Register global plugins. Returns snapdom, so `snapdom.plugins(p)(el)` reads as one call.
@@ -534,6 +535,20 @@ async function buildResult(url, context, session) {
   return result
 }
 
+const RASTER_FORMAT = /^(png|jpe?g|webp)$/i
+
+/**
+ * Options for a shortcut whose caller only ever gets pixels: the capture may then be painted
+ * by the native engine when its svg would carry a large font embed (captureDOM,
+ * nativeForFonts). Marked only where drawElementImage exists, so nothing changes in a browser
+ * without it. `snapdom(el)` is never marked: its result can still be asked for the svg.
+ * @param {object} [options]
+ * @returns {object|undefined}
+ */
+function pixelsOnly(options) {
+  return hasDrawApi() ? { ...options, __raster: true } : options
+}
+
 /**
  * Returns the raw data URL from a captured element.
  * @param {HTMLElement} el - DOM element to capture.
@@ -558,7 +573,7 @@ snapdom.toSvg = (el, options) => snapdom(el, options).then(result => result.toSv
  * @param {object} [options] - Rendering options.
  * @returns {Promise<HTMLCanvasElement>} Rendered canvas element.
  */
-snapdom.toCanvas = (el, options) => snapdom(el, options).then(result => result.toCanvas())
+snapdom.toCanvas = (el, options) => snapdom(el, pixelsOnly(options)).then(result => result.toCanvas())
 
 /**
  * Returns a Blob from a captured element.
@@ -566,7 +581,7 @@ snapdom.toCanvas = (el, options) => snapdom(el, options).then(result => result.t
  * @param {object} [options] - Rendering options.
  * @returns {Promise<Blob>} Image blob.
  */
-snapdom.toBlob = (el, options) => snapdom(el, options).then(result => result.toBlob())
+snapdom.toBlob = (el, options) => snapdom(el, RASTER_FORMAT.test(options?.format || options?.type || '') ? pixelsOnly(options) : options).then(result => result.toBlob())
 
 /**
  * Returns a PNG image from a captured element.
@@ -574,7 +589,7 @@ snapdom.toBlob = (el, options) => snapdom(el, options).then(result => result.toB
  * @param {object} [options] - Rendering options.
  * @returns {Promise<HTMLImageElement>} PNG image element.
  */
-snapdom.toPng = (el, options) => snapdom(el, { ...options, format: 'png' }).then(result => result.toPng())
+snapdom.toPng = (el, options) => snapdom(el, pixelsOnly({ ...options, format: 'png' })).then(result => result.toPng())
 
 /**
  * Returns a JPEG image from a captured element.
@@ -582,7 +597,7 @@ snapdom.toPng = (el, options) => snapdom(el, { ...options, format: 'png' }).then
  * @param {object} [options] - Rendering options.
  * @returns {Promise<HTMLImageElement>} JPEG image element.
  */
-snapdom.toJpg = (el, options) => snapdom(el, { ...options, format: 'jpeg' }).then(result => result.toJpg())
+snapdom.toJpg = (el, options) => snapdom(el, pixelsOnly({ ...options, format: 'jpeg' })).then(result => result.toJpg())
 
 /**
  * Returns a WebP image from a captured element.
@@ -590,7 +605,7 @@ snapdom.toJpg = (el, options) => snapdom(el, { ...options, format: 'jpeg' }).the
  * @param {object} [options] - Rendering options.
  * @returns {Promise<HTMLImageElement>} WebP image element.
  */
-snapdom.toWebp = (el, options) => snapdom(el, { ...options, format: 'webp' }).then(result => result.toWebp())
+snapdom.toWebp = (el, options) => snapdom(el, pixelsOnly({ ...options, format: 'webp' })).then(result => result.toWebp())
 
 /**
  * Downloads the captured image in the specified format.
@@ -600,6 +615,6 @@ snapdom.toWebp = (el, options) => snapdom(el, { ...options, format: 'webp' }).th
  * @param {string} [options.format='png'] - Image format ('png', 'jpeg', 'webp', 'svg').
  * @returns {Promise<void>}
  */
-snapdom.download = (el, options) => snapdom(el, options).then(result => result.download())
+snapdom.download = (el, options) => snapdom(el, RASTER_FORMAT.test(options?.format || (typeof options?.type === 'string' ? options.type : '') || 'png') ? pixelsOnly(options) : options).then(result => result.download())
 
 export default snapdom

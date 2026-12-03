@@ -53,6 +53,35 @@ function collectResolveNodeHooks(options) {
   return hooks.length ? hooks : null
 }
 
+/** The font embed (characters of @font-face CSS) from which a pixels-only capture goes to the
+ *  native engine. An svg image decodes its fonts on every raster, about 0.06 ms per KB, and
+ *  the native paint waits for a frame, 17 to 35 ms: below this the svg engine is the faster
+ *  one (Chromium 158, 2026-12-03). */
+const NATIVE_FONTS_MIN = 500000
+
+/**
+ * Whether this capture is painted by the native engine without being asked: it can only be
+ * read as pixels (`__raster`, set by snapdom.toPng and the other raster shortcuts where
+ * drawElementImage exists) and its svg would carry a large font embed. The native paint uses
+ * the fonts the page holds, so every case where those are not the embedded ones stays on svg:
+ * a document still loading fonts, `localFonts` (the page may not have them), and plugins,
+ * which read the embed off `ctx.artifacts`. `engine: 'svg'` opts out. The engine's own bails
+ * (tryCanvasEngine) fall back to svg with the embed already built.
+ * Pinned by __tests__/engines.nativeForFonts.test.js.
+ * @param {object} state - the capture context
+ * @param {string} fontsCSS - this capture's embed
+ * @param {DOMRect|null} preClipRect - set in clip mode, which the native engine does not paint
+ * @returns {boolean}
+ */
+function nativeForFonts(state, fontsCSS, preClipRect) {
+  const options = state.options
+  if (!options.__raster || options.engine != null || preClipRect) return false
+  if (fontsCSS.length < NATIVE_FONTS_MIN) return false
+  if ((options.plugins || []).length || (options.localFonts || []).length) return false
+  const doc = state.element.ownerDocument || document
+  return doc.fonts?.status !== 'loading'
+}
+
 /**
  * Capture an element as an SVG data URL, inlining styles, images, backgrounds and fonts.
  * @param {Element} element - DOM element to capture
@@ -349,14 +378,19 @@ export async function captureDOM(element, options, session = createCaptureSessio
   // clone. beforeRender/afterRender hooks force SVG: they cannot get the native bitmap.
   const hasRenderBoundaryHooks = (state.options.plugins || []).some((plugin) => plugin &&
     (typeof plugin.beforeRender === 'function' || typeof plugin.afterRender === 'function'))
-  if (state.options.engine === 'html-in-canvas' && !hasRenderBoundaryHooks) {
+  const fontsNative = nativeForFonts(state, fontsCSS, preClipRect)
+  if ((state.options.engine === 'html-in-canvas' || fontsNative) && !hasRenderBoundaryHooks) {
     const { tryCanvasEngine } = await import('../engines/htmlInCanvas.js')
-    assembleCaptureCSS(state, fontsCSS, universe)
+    // The page's own fonts paint the native mount; the embed stays for the svg fallback.
+    assembleCaptureCSS(state, fontsNative ? '' : fontsCSS, universe)
     const canvas = await tryCanvasEngine(state, state.options, session)
     // Return the bitmap, not a data URL: toDataURL plus decode cost 62 ms on a card against 4 ms
     // for a direct draw, which made the engine slower than svg. buildResult draws the canvas
     // for pixel exports and mints the PNG data URL lazily for url, toRaw and toImg.
-    if (canvas) return canvas
+    if (canvas) {
+      session.nativeForFonts = fontsNative
+      return canvas
+    }
   }
 
   if (slicer?.due()) await slicer.pause()

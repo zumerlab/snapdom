@@ -7,6 +7,12 @@
  * accepts at or below the svg engine's mismatch (2026-10-26). Opt-in on speed: ~35 ms on a
  * card against 3 for svg (BENCHMARKS.md).
  *
+ * One capture takes it without asking (captureDOM, nativeForFonts): a pixels-only shortcut
+ * whose svg would carry a large font embed. An svg image decodes every embedded font on every
+ * raster, while this engine paints with the fonts the page already holds: 208 ms against 17
+ * for a feed with four 600 KB faces (Chromium 158, 2026-12-03). The clone is mounted without
+ * the @font-face CSS then.
+ *
  * On ANY doubt (API missing, unsupported options, tainted or blank paint) return null and the
  * caller runs the svg engine on the same clone. Never call `canvas.requestPaint()`: in Chrome
  * 155 a removed canvas that had requested one crashed the renderer at the next iframe, and
@@ -29,6 +35,18 @@ export function detectDrawApi() {
     if (ctx && typeof ctx.drawElementImage === 'function') return 'drawElementImage'
   } catch { /* detection is best-effort */ }
   return null
+}
+
+/**
+ * Whether the draw method exists, read off the prototype: cheap enough to ask on every
+ * shortcut call (snapdom.toPng and the like), where detectDrawApi would build a canvas.
+ * @returns {boolean}
+ */
+export function hasDrawApi() {
+  try {
+    return typeof CanvasRenderingContext2D !== 'undefined' &&
+      typeof CanvasRenderingContext2D.prototype.drawElementImage === 'function'
+  } catch { return false }
 }
 
 /**

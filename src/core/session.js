@@ -34,6 +34,8 @@
  *   the clone stage and on a frame
  * @property {{required: Set<string>, usedCodepoints: Set<number>}|null} fontUsage - walked by
  *   the Safari pre-step (snapdom.capture), reused by captureDOM's fonts phase when there is no clip
+ * @property {boolean} nativeForFonts - the native engine painted this capture unasked, because
+ *   it is pixels-only and font-heavy (captureDOM); burst keeps such a memo from svg callers
  * @property {number} fontsRetryAt - when a font file this capture embedded without can be asked
  *   for again (ms), 0 when none failed; by captureDOM's fonts phase, read by burst at commit
  * @property {(() => boolean)|null} tornSinceStart - burst's watcher, set for a full
@@ -77,6 +79,7 @@ export function createCaptureSession(options = {}, retained = null) {
     slicer: null,
     fontUsage: null,
     fontsRetryAt: 0,
+    nativeForFonts: false,
     tornSinceStart: null,
     retain: null,
     rootBox: null,

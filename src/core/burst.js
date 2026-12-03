@@ -695,6 +695,7 @@ function createState(element) {
     geometry: null,
     renderState: null,      // synchronous record-less state, committed with the memo
     fontsRetryAt: 0,        // when a font file the memo lacks can be fetched again; 0 = none
+    lastNative: false,      // `last` is a native bitmap painted for a pixels-only call: no svg
   }
 
   const dirtyAll = () => { state.dirty = true; state.dirtyRoots = null }
@@ -816,9 +817,11 @@ function stableStringify(value, seen) {
 
 /** Stable signature of every option except burst/invalidate themselves, so a one-off call
  *  with different options (e.g. `{ burst: true, scale: 2 }` once) is detected as such.
- *  null means "cannot be compared": every such call is a one-off. */
+ *  null means "cannot be compared": every such call is a one-off. `__raster` (the pixels-only
+ *  mark of snapdom.toPng and the like) is left out too: snapdom(el) and snapdom.toCanvas(el)
+ *  share one memo and one retained clone, and `lastNative` keeps a bitmap from the former. */
 function optionsSignature(userOptions, plugins) {
-  const { burst: _burst, invalidate: _invalidate, ...rest } = userOptions || {}
+  const { burst: _burst, invalidate: _invalidate, __raster: _raster, ...rest } = userOptions || {}
   try {
     const serialized = stableStringify(rest, new Set())
     // Use the list attached to this capture before any awaited preparation. The current
@@ -942,6 +945,9 @@ export function captureWithBurst(element, userOptions, context, runCapture, make
     // The memo was embedded without a font file that failed to load. Nothing on the page
     // changes when the file becomes reachable, so the memo ends when it can be asked for again.
     if (state.fontsRetryAt && Date.now() >= state.fontsRetryAt) state.dirtyAll()
+    // The memo is a bitmap the native engine painted for a pixels-only shortcut (captureDOM,
+    // nativeForFonts). A call that can be asked for the svg needs a capture of its own.
+    if (state.lastNative && !context.__raster) state.dirtyAll()
     // CSS animations, transitions and WAAPI repaint every frame with NO mutation records:
     // while any runs in the subtree, never serve OR store a memo, and drop one taken before it
     // started (it would be served once the animation ends, showing a pre-animation frame).
@@ -1031,12 +1037,17 @@ export function captureWithBurst(element, userOptions, context, runCapture, make
         result = await runCapture(session)
         state.fontsRetryAt = session.fontsRetryAt || 0
       }
+      const native = !!session?.nativeForFonts
       // COMMIT, and only now: flags cleared before the await marked clean a capture that then
       // threw, and the next call served the PREVIOUS frame as fresh. A rejection leaves every
       // flag as it was, so pending mutations stay pending.
       if (!isOneOff && !state.disposed) {
         state.dirty = false
         state.dirtyRoots = new Set()
+        state.lastNative = native
+        // A native frame retains nothing, and the clone of an earlier svg frame no longer
+        // matches the dirty roots that start over here.
+        if (native) state.retained = null
         if (pendingRetained) {
           state.retained = pendingRetained
           state.retainedFrameDriven = retainedHasFrameDriven(pendingRetained)
