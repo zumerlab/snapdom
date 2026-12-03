@@ -61,7 +61,8 @@ describe('captures of changing text keep one copy of each font file (#598)', () 
     const first = await embedCustomFonts(args)
     const second = await embedCustomFonts(args)
 
-    expect(first).toBe(`@font-face{font-family:"RecipeSame";src:url(${DATA[FILE_A]}) format("woff2");font-style:normal;font-weight:400;unicode-range:U+0-FF;}`)
+    // WebKit serializes the range in lower case (U+0-ff).
+    expect(first.replace(/U\+0-ff/i, 'U+0-FF')).toBe(`@font-face{font-family:"RecipeSame";src:url(${DATA[FILE_A]}) format("woff2");font-style:normal;font-weight:400;unicode-range:U+0-FF;}`)
     expect(second).toBe(first)
     expect(recipes()).toHaveLength(1)
   })
