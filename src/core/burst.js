@@ -10,6 +10,8 @@
  *  - opaque/frame sources .. video/canvas/iframe/SMIL and known animated images bypass burst
  *  - <img> loads/srcset .... pending load/error listeners plus a currentSrc/dimensions signature
  *  - font loads ............ style-environment epoch (changes.js getStyleEnvEpoch)
+ *  - font file that failed . the memo of a frame embedded without it ends when the file can
+ *                            be asked for again (session.fontsRetryAt, fonts.js missDelay)
  *  - scroll ................ capture-phase listener on the element and on each open shadow root
  *                            (composed:false), plus sampled offsets for same-task scrolls
  *  - form-control state .... capture-phase input/change listeners (`change` also per shadow
@@ -692,6 +694,7 @@ function createState(element) {
     outsideMutations: getOutsideMutationCount(element),
     geometry: null,
     renderState: null,      // synchronous record-less state, committed with the memo
+    fontsRetryAt: 0,        // when a font file the memo lacks can be fetched again; 0 = none
   }
 
   const dirtyAll = () => { state.dirty = true; state.dirtyRoots = null }
@@ -936,6 +939,9 @@ export function captureWithBurst(element, userOptions, context, runCapture, make
       }
     }
     if (context.invalidate) state.dirtyAll()
+    // The memo was embedded without a font file that failed to load. Nothing on the page
+    // changes when the file becomes reachable, so the memo ends when it can be asked for again.
+    if (state.fontsRetryAt && Date.now() >= state.fontsRetryAt) state.dirtyAll()
     // CSS animations, transitions and WAAPI repaint every frame with NO mutation records:
     // while any runs in the subtree, never serve OR store a memo, and drop one taken before it
     // started (it would be served once the animation ends, showing a pre-animation frame).
@@ -1023,6 +1029,7 @@ export function captureWithBurst(element, userOptions, context, runCapture, make
           return state.torn || hasTornMutation(state.pending) || getOutsideMutationCount(element) !== outsideMutations
         }
         result = await runCapture(session)
+        state.fontsRetryAt = session.fontsRetryAt || 0
       }
       // COMMIT, and only now: flags cleared before the await marked clean a capture that then
       // threw, and the next call served the PREVIOUS frame as fresh. A rejection leaves every

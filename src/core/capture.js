@@ -323,7 +323,9 @@ export async function captureDOM(element, options, session = createCaptureSessio
         embed = new Set(Array.from(required).filter((k) => drawn.has(family(k)) || !declared.has(family(k))))
       }
       if (isSafari()) await ensureFontsReady(warm, usedCodepoints, ownerDoc)
+      const report = {}
       fontsCSS = await embedCustomFonts({
+        report,
         required: embed,
         usedCodepoints,
         exclude: state.options.excludeFonts,
@@ -334,6 +336,8 @@ export async function captureDOM(element, options, session = createCaptureSessio
         doc: ownerDoc,
         debug: state.options.debug
       })
+      // A font file failed: this frame is missing it, and burst must not serve it for good.
+      session.fontsRetryAt = report.retryAt || 0
     })
   }
 
