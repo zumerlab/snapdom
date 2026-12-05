@@ -103,9 +103,9 @@ async function staticNamespaceHelpers() {
 }
 
 async function invalidateOption() {
-  // burst/compress are engine behavior in v3, not public options: only the invalidate
-  // escape hatch remains typed.
-  const options: SnapdomOptions = { invalidate: true }
+  // burst is engine behavior in v3, not a public option: the invalidate escape hatch and the
+  // compress opt-out (#599) are typed.
+  const options: SnapdomOptions = { invalidate: true, compress: false }
   const result: CaptureResult = await snapdom(el, options)
   void result
 }
@@ -127,8 +127,6 @@ function disabledCacheAlias() {
 function removedV2Options() {
   // @ts-expect-error burst is engine behavior in v3, not an option.
   const burst: SnapdomOptions = { burst: true }
-  // @ts-expect-error compress is engine behavior in v3, not an option.
-  const compress: SnapdomOptions = { compress: false }
   // @ts-expect-error preCache was removed in v3 (snapdom.preCapture() is the only prefetch).
   const preCache: SnapdomOptions = { preCache: {} }
   // @ts-expect-error resolvePicturePlaceholders was removed in v3.
@@ -139,7 +137,7 @@ function removedV2Options() {
   const full: SnapdomOptions = { cache: 'full' }
   // @ts-expect-error A keep predicate must be a function (the array form belongs to exclude).
   const stringFilter: SnapdomOptions = { filter: '.private' }
-  void burst; void compress; void preCache; void picture; void auto; void full; void stringFilter
+  void burst; void preCache; void picture; void auto; void full; void stringFilter
 }
 
 // Pins that survive the index signature: the declared member types, checked with Equal.

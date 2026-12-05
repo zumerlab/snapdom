@@ -274,6 +274,15 @@ export interface SnapdomOptions {
    */
   cache?: CachePolicy | false;
 
+  /**
+   * Resize embedded images to the size the capture shows them at. `true` (default) redraws an
+   * oversized image at its visible resolution and re-encodes it (PNG lossless, JPEG/WebP at
+   * 0.92), which makes the capture smaller and faster to rasterize but changes the image's
+   * pixels slightly. `false` embeds each image's source bytes unchanged: use it when the
+   * capture is drawn back over the live page and must match it pixel for pixel.
+   */
+  compress?: boolean;
+
   /** Show placeholders when resources are missing. Default true. */
   placeholders?: boolean;
 

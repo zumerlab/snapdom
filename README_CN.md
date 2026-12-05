@@ -188,6 +188,7 @@ const result = await snapdom(card, {
 | `canvas` | 未设置 | 复用现有 Canvas |
 | `invalidate` | `false` | 在编程修改 CSSOM 等变化后刷新捕获 |
 | `fast` | `true` | 设为 `false` 时，长时间捕获期间页面仍可响应 |
+| `compress` | `true` | 设为 `false` 时，内嵌每张图片的原始字节，而不是按显示尺寸缩小后的副本 |
 | `debug` | `false` | 在控制台输出降级和错误信息；关闭时 SnapDOM 不输出日志，可通过 `result.warnings` 查看 |
 
 [完整选项](https://snapdom.dev/docs/options/)还包括阴影、变换、字体、CORS、回退方案和布局校正。
@@ -331,7 +332,7 @@ SnapDOM 有两个渲染引擎：默认的 **SVG**，以及通过浏览器原生 
 | `fast: false` 通过空闲回调进行克隆 | `fast: false` 约每帧让出一次主线程，总耗时基本不变 | 保留 `fast: false` |
 | `filter` / `filterMode` 可与 `exclude` / `excludeMode` 同时使用 | 两种控制及其独立模式仍受支持；`exclude` 还支持判断函数 | 保留原有规则和模式；需要时再使用新增判断函数形式 |
 | `cache: 'auto'` 或 `'full'` | 两者均映射为 `'soft'` | 通常可以省略；`'disabled'` / `false` 用于调试 |
-| `compress` 控制内嵌图片降采样 | 图片优化自动进行；`compress` 不再记录在文档中，也不再受支持 | 删除 `compress`；引擎仍会读取它供内部使用，请勿依赖 |
+| `compress` 控制内嵌图片降采样 | 图片优化默认开启；`compress: false` 保留每张图片的原始字节 | 通常删除 `compress`；捕获结果需要与页面逐像素一致时保留 `compress: false` |
 | `resolvePicturePlaceholders` / `pictureResolver` 配置懒加载图片预处理 | 在克隆节点上解析响应式和懒加载图片；这些选项不再记录在文档中，也不再受支持 | 删除这些选项，自定义加载和超时策略应在应用中、捕获前完成；引擎仍会读取 `resolvePicturePlaceholders` 供内部使用，请勿依赖 |
 | 部分可见输入值会被遮蔽 | 核心只遮蔽密码 | 其他字段需要使用 `redactInputs()` |
 | `afterExport` 返回值成为下一个钩子的参数，但不改变调用者收到的结果 | 返回值被忽略；钩子收到同一份导出参数 | 不再通过返回值串联钩子；用 `defineExports` 生成不同输出 |
