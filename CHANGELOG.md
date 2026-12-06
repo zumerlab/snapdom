@@ -2,6 +2,44 @@
 
 All notable changes to this project will be documented in this file. 
 
+#### [v3.10.0](https://github.com/zumerlab/snapdom/compare/v3.9.0...v3.10.0)
+
+> 6 December 2026
+
+**Features**
+
+- **engine:** pixels-only shortcuts paint a font-heavy capture natively [`63e6f2c`](https://github.com/zumerlab/snapdom/commit/63e6f2ccf1e20e35324a3a0f15876fbe4ab7291d)
+- **compress:** compress: false is a public option again, keeping each image's source bytes [`13fea93`](https://github.com/zumerlab/snapdom/commit/13fea93c37653f9ee4d42893a8efa103414166f5)
+
+**Fixes**
+
+- **safari:** a shadow's Y offset is its second length, with or without a unit [`#597`](https://github.com/zumerlab/snapdom/pull/597)
+- **backdrop:** a clipping box shows the frost under its border [`#593`](https://github.com/zumerlab/snapdom/pull/593)
+- **clone:** WebKit 26 places zoomed fixed boxes and a zoomed root's clip window [`#595`](https://github.com/zumerlab/snapdom/pull/595)
+- **svg:** a page background image covers the canvas in html and body captures [`#594`](https://github.com/zumerlab/snapdom/pull/594)
+- **backdrop:** keep the frost inside an opaque border [`#593`](https://github.com/zumerlab/snapdom/pull/593)
+- **clone:** fixed and sticky boxes land where the page shows them under zoom [`#595`](https://github.com/zumerlab/snapdom/pull/595)
+- **backdrop:** the frost of a bordered box sits under the box [`#593`](https://github.com/zumerlab/snapdom/pull/593)
+- **svg:** a capture of html or body paints the page background over the whole canvas [`#594`](https://github.com/zumerlab/snapdom/pull/594)
+- **svg:** a page's direction comes from its body, for html and body captures [`#596`](https://github.com/zumerlab/snapdom/pull/596)
+- **safari:** a scaled toImg keeps its shadows on the side the page has them [`6fc1234`](https://github.com/zumerlab/snapdom/commit/6fc123456c489f5dce5fa13a5d08d852b557ee65)
+- **fonts:** embedFonts keeps one copy of each font file, whatever text is captured [`621d26a`](https://github.com/zumerlab/snapdom/commit/621d26a3c98706f8020bf3c01768fdc688408109)
+- **burst:** a capture missing a failed font file is not served for good [`56e7654`](https://github.com/zumerlab/snapdom/commit/56e7654ddd6ff42aee1781b08e7c3d918ab14793)
+
+**Performance**
+
+- **lineClamp:** bake single-line ellipsis in rounds [`#592`](https://github.com/zumerlab/snapdom/pull/592)
+- **engine:** the native paint for a font-heavy capture starts at 1 MB of embed [`f445ec6`](https://github.com/zumerlab/snapdom/commit/f445ec63452d6fbb0a001a611b7eb38f854c4efa)
+
+**Tests**
+
+- **fonts:** the recipe test accepts WebKit's lower-case unicode-range [`05a2549`](https://github.com/zumerlab/snapdom/commit/05a254903b138a78228134b415e7a8f36ef9bed5)
+
+**Chores**
+
+- update contributors list [`6ae7071`](https://github.com/zumerlab/snapdom/commit/6ae70710b380f17281ce9278b584192ca3d36676)
+- merge contributors list update [`dbe79a4`](https://github.com/zumerlab/snapdom/commit/dbe79a4dbcac97fa1cb70d19dc8f88b380c8e8a6)
+
 #### [v3.9.0](https://github.com/zumerlab/snapdom/compare/v3.8.3...v3.9.0)
 
 > 1 December 2026
