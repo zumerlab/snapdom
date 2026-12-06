@@ -73,6 +73,7 @@ SnapDOM reads and embeds every image, background and font itself. A browser hand
 | Option | Default | Notes |
 | --- | --- | --- |
 | `useProxy` | `''` | Sends every cross-origin request through a proxy you run. Forms: `'https://proxy.example/?url='` (URL appended, encoded), a template with `{url}` (encoded) or `{urlRaw}`, or a base ending in `/` |
+| `compress` | `true` | Embedded images are redrawn at the size the capture shows them and re-encoded, which changes their pixels slightly. `false` embeds each image's source bytes unchanged, for a capture drawn back over the live page |
 | `fallbackURL` | unset | A URL, or `({ width, height, src, element }) => string \| Promise<string>`, fetched in place of an `<img>` that failed. Covers `<img>` only, not CSS backgrounds |
 
 ```js
@@ -153,7 +154,8 @@ for (let y = 0; y < h0; y += pieceHeight) {
 | v2 | v3 |
 | --- | --- |
 | `preCache()` and `@zumer/snapdom/preCache` | Removed. Reuse is automatic; `snapdom.preCapture()` is a different, optional tool |
-| `burst`, `compress`, `resolvePicturePlaceholders`, `pictureResolver` | Not public options. Remove them |
+| `burst`, `resolvePicturePlaceholders`, `pictureResolver` | Not public options. Remove them |
+| `compress` | On by default. Keep `compress: false` only to embed source image bytes unchanged |
 | `cache: 'auto'` / `'full'` | Accepted and treated as `'soft'` |
 | `width: 200, scale: 2` gave 400 px | `width` wins: pass `width: 400` |
 | Web fonts were opt-in | `embedFonts: 'auto'` |

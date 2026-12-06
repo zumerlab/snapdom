@@ -242,6 +242,7 @@ Export methods accept relevant overrides, such as size, background and quality. 
 | `captureSelection: boolean` | `false` | Include the live text or focused-field selection |
 | `fallbackURL` | unset | Fixed image URL or callback receiving measured width/height for failed images; callback decisions use current state on each new capture that needs a fallback |
 | `placeholders: boolean` | `true` | Use placeholders for missing resources |
+| `compress: boolean` | `true` | Resize embedded images to their displayed size; `false` embeds each image's source bytes unchanged |
 | `canvas: HTMLCanvasElement` | unset | Reuse a raster output target |
 | `reconcile: boolean` | `false` | Measure the styled clone and pin boxes that differ from the live layout; adds a layout pass |
 | `fast: true, false or 'auto'` | `true` | `false` pauses a long capture about every frame so the page keeps painting and taking input; `'auto'` (experimental) pauses only past 40 ms |
@@ -306,7 +307,7 @@ Proxying assets gives that service the requested resource URLs. It does not gran
 
 ### Automatic asset sizing
 
-SnapDOM may reduce oversized embedded bitmap assets based on displayed size, transforms and requested raster density. This can reduce SVG payload size and later decoding work. The SVG result retains the original assets for larger subsequent raster exports. A successful native capture is already a bitmap, so larger exports scale its captured pixels. CSS style compression is internal; there is no public compression switch.
+SnapDOM may reduce oversized embedded bitmap assets based on displayed size, transforms and requested raster density. This can reduce SVG payload size and later decoding work. The SVG result retains the original assets for larger subsequent raster exports. A successful native capture is already a bitmap, so larger exports scale its captured pixels. Pass `compress: false` to embed each image's source bytes unchanged, for a capture that is drawn back over the live page and must match it pixel for pixel. CSS style compression is internal, with no public switch.
 
 ## Cache and preCapture
 
@@ -566,7 +567,7 @@ Other changes from v2.x.x:
 - Remove `preCache()`, its subpath and the browser `preCache` global. Normal capture reuse and optional no-argument `preCapture()` replace the preparation workflow; this is not a direct rename.
 - Remove the public `burst` switch. Eligible capture memoization is automatic. `invalidate: true` takes a fresh capture after unobservable changes; `cache: 'disabled'` controls persistent resource/style caches, not memoization.
 - `fast: false` still keeps the page responsive during a long capture, now by pausing about every frame instead of through idle callbacks. `fast: 'auto'` is experimental and pauses only once a capture runs past 40 ms. A capture whose element changes while paused is cloned again in one task when it is memoizable.
-- Remove public `compress`. Embedded bitmap optimization remains automatic; no public switch disables it to preserve original embedded resources verbatim.
+- `compress` is usually removed: embedded bitmap optimization is on by default. `compress: false` remains supported and embeds the original resources verbatim.
 - Remove public `resolvePicturePlaceholders` and `pictureResolver` settings. Responsive/lazy images are still resolved on the clone. There is no replacement core tuning object; handle custom loading, concurrency and timeout requirements in the application before capture.
 - `embedFonts` defaults to `'auto'`. Width or height wins over scale across exporters; pass the final desired dimension instead of relying on multiplication by scale.
 - Core masks passwords only. Other visible fields remain visible unless `redactInputs()` or an exclusion hides them.

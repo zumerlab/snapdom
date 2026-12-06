@@ -103,6 +103,7 @@
           <tr id="option-outershadows"><td class="num"><a href="#outershadows">outerShadows</a></td><td class="num">boolean | "subtree"</td><td class="num">false</td><td>Strip or bound root effects; <code>"subtree"</code> also bounds descendant shadow ink. Blur bleed is included unless <code>clip</code> fixes the edges.</td></tr>
           <tr id="option-reconcile"><td class="num"><a href="#reconcile">reconcile</a></td><td class="num">boolean</td><td class="num">false</td><td>Measure and pin clone boxes that diverge from the live DOM.</td></tr>
           <tr id="option-fast"><td class="num"><a href="#fast">fast</a></td><td class="num">boolean | 'auto'</td><td class="num">true</td><td><code>true</code> captures in one task; <code>false</code> pauses about every frame to keep the page responsive. <code>'auto'</code> is experimental.</td></tr>
+          <tr id="option-compress"><td class="num"><span>compress</span></td><td class="num">boolean</td><td class="num">true</td><td>Resize embedded images to their displayed size. <code>false</code> embeds each image's source bytes unchanged, for a capture that must match the page pixel for pixel.</td></tr>
           <tr id="option-invalidate"><td class="num"><a href="#memoization">invalidate</a></td><td class="num">boolean</td><td class="num">false</td><td>Force one fresh capture that is not served from the existing memo and clear style snapshots after unobservable application changes. A stable fresh result may become the new memo.</td></tr>
           <tr id="option-captureselection"><td class="num"><span>captureSelection</span></td><td class="num">boolean</td><td class="num">false</td><td>Render the live text or field selection.</td></tr>
           <tr id="option-canvas"><td class="num"><span>canvas</span></td><td class="num">HTMLCanvasElement</td><td class="num">null</td><td>Reuse an existing raster target.</td></tr>
@@ -253,7 +254,7 @@ await snapdom(el, {
       <p>When migrating from v2, remove these obsolete settings:</p>
       <ul>
         <li><code>burst</code>: remove this switch. Eligible repeat memoization is automatic. Use <code>invalidate: true</code> for one fresh capture after an otherwise unobservable change.</li>
-        <li><code>compress</code>: remove the switch. Bitmap optimization is automatic; there is no public opt-out to embed the original resources verbatim.</li>
+        <li><code>compress</code>: usually remove it. Bitmap optimization is on by default; <code>compress: false</code> remains supported and embeds the original resources verbatim.</li>
         <li><code>resolvePicturePlaceholders</code> and <code>pictureResolver</code>: remove these settings. The clone resolves responsive images and common lazy-loading attributes. There is no replacement tuning object; handle custom loading, concurrency or timeouts in the application before capture.</li>
       </ul>
       <p><code>fast: false</code> remains supported. It now pauses about every frame instead of using idle callbacks; see <a href="#fast">fast</a>. For removed APIs, TypeScript names and plugin-hook changes, see the <a href="https://github.com/zumerlab/snapdom#migrating-from-v2">migration guide</a>.</p>

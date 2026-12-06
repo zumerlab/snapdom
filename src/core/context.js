@@ -59,7 +59,7 @@ const IMAGE_FORMATS = new Set(['png', 'jpeg', 'jpg', 'webp', 'svg'])
  * @param {boolean} [options.invalidate=false] - one fresh capture plus style-cache invalidation for changes with no browser signal (notably CSSOM edits)
  * @param {"viewport"|{x:number,y:number,width:number,height:number}|null} [options.clip] - Capture only a region: 'viewport' (what the user currently sees) or a page-coordinate rect. Offscreen subtrees are pruned before styling/inlining, so this is faster than a full capture.
  * @param {RegExp|((prop: string) => boolean)} [options.excludeStyleProps] - Skip props when snapshotting (#348). e.g. /^--/ to exclude CSS vars
- * @param {boolean} [options.compress=true] - Downsample inlined raster images to their visible resolution (display box × scale × dpr), preserving the source codec. `false` is internal, for benchmarks that measure the uncompressed pipeline.
+ * @param {boolean} [options.compress=true] - Downsample inlined raster images to their visible resolution (display box × scale × dpr), preserving the source codec. `false` embeds each image's source bytes unchanged, for a capture composited back over the live page (#599).
  * @param {boolean} [options.resolvePicturePlaceholders=true] - v2 compat, undocumented in v3
  * @returns {Object} the context; also carries the compiled `shouldExclude` and the internal `__iconMatchers`, `__explicitFormat`, `__styleShare`, `__raster`
  */
@@ -220,7 +220,8 @@ export function createContext(options = {}) {
 
     // Image downsampling is always on (codecs kept, output adopted only when smaller; the
     // decoded path adopts a copy whose file size it cannot learn for free, compress.js).
-    // `compress: false` is INTERNAL-ONLY, for benchmarks of the uncompressed pipeline.
+    // `compress: false` is public: it keeps each image's source bytes (#599). Pinned by
+    // __tests__/compress.optout.test.js.
     compress: options.compress !== false,
 
     // #348: exclude style props from snapshot (reduces cost when :root has thousands of CSS vars)

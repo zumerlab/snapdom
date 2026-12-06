@@ -1,5 +1,5 @@
 /**
- * Perceptual image compression. ON by default (`compress: false` is the internal escape hatch,
+ * Perceptual image compression. ON by default (`compress: false` is the public opt-out,
  * see context.js), so every cost here is paid by every capture that inlines a raster.
  *
  * Each inlined raster (<img> including cloned canvas/video, no-repeat CSS background, SVG
