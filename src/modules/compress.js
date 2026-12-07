@@ -15,6 +15,7 @@
 import { cache } from '../core/cache.js'
 import { getStyle } from '../utils/css.js'
 import { snapFetch } from './snapFetch.js'
+import { SHARED_LAYER } from './background.js'
 import { readTotalTransformMatrix } from '../utils/transforms.helpers.js'
 
 const ASSET_ATTRIBUTE = 'data-snapdom-asset'
@@ -705,6 +706,8 @@ export async function compressClonedImages(clone, options, nodeMap = new Map(), 
   return { count, before, after }
 }
 
+const SHARED_LAYER_REF = new RegExp(`var\\((${SHARED_LAYER}\\d+)\\)`, 'g')
+
 /** `cover`, `contain` and percentage sizes derive their resolution from the element box.
  *  `auto` and absolute lengths use a different sizing basis and are skipped. */
 const BOX_RELATIVE_BG_SIZE = /^(cover|contain|(\d+(\.\d+)?%(\s+\d+(\.\d+)?%)?))$/
@@ -734,10 +737,14 @@ export async function compressClonedBackgrounds(clone, options, nodeMap = new Ma
   const els = []
   // include the root clone itself, then descendants. Inlined background data URLs live in the
   // style attribute, so the selector only skips elements the includes() test would reject.
-  const candidates = [clone, ...clone.querySelectorAll('[style*="data:image"]')]
+  // A layer several nodes share is `var(--snapdom-bN)`, declared on the clone root
+  // (shareLayers, background.js): read as the URL it stands for, so each box is still
+  // downsampled to its own size.
+  const layersOf = (el) => (el.style?.backgroundImage || '').replace(SHARED_LAYER_REF, (ref, name) => clone.style.getPropertyValue(name) || ref)
+  const shared = clone.getAttribute('style')?.includes(SHARED_LAYER) ? `,[style*="var(${SHARED_LAYER}"]` : ''
+  const candidates = [clone, ...clone.querySelectorAll('[style*="data:image"]' + shared)]
   for (const el of candidates) {
-    const bg = el.style && el.style.backgroundImage
-    if (bg && bg.includes('data:image')) els.push(el)
+    if (layersOf(el).includes('data:image')) els.push(el)
   }
   let count = 0
 
@@ -761,7 +768,7 @@ export async function compressClonedBackgrounds(clone, options, nodeMap = new Ma
     const eff = resolved.density * resolved.stretch(orig) * percent
     const tw = boxW * eff, th = boxH * eff
 
-    const bg = el.style.backgroundImage
+    const bg = layersOf(el)
     const matches = [...bg.matchAll(/url\((['"]?)(data:image\/[^)'"]+)\1\)/gi)]
     let newBg = bg
     for (const m of matches) {

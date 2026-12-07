@@ -147,7 +147,11 @@ function snapshotComputedStyleFull(style, options = {}, el = null, universe = nu
     }
     let val = style.getPropertyValue(prop)
     if (!val) return
-    if ((prop === 'background-image' || prop === 'content') && val.includes('url(') && !val.includes('data:')) {
+    // A large data: background is left to the background pass too (it reads the live value):
+    // kept here it sat in the class rule at full size beside the copy that pass writes, which
+    // is the one compress downsamples and the one several nodes share (#600).
+    if ((prop === 'background-image' || prop === 'content') && val.includes('url(') &&
+        (!val.includes('data:') || (prop === 'background-image' && val.length >= 1024))) {
       val = 'none'
     }
     out[prop] = val

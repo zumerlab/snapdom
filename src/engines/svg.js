@@ -15,6 +15,7 @@ import { runHook } from '../core/plugins.js'
 import { sessionWarn, debugWarn } from '../utils/debug.js'
 import { isInternalNode, markInternalNode } from '../utils/ownership.js'
 import { freezeLineBreaks, lineRisk } from '../modules/lineBreaks.js'
+import { SHARED_LAYER } from '../modules/background.js'
 import {
   assembleCaptureCSS,
   estimateKeptHeight,
@@ -168,6 +169,115 @@ function internInlineStyles(foString, fo) {
   let out = ''
   for (const seg of segments) out += seg.intern ? seg.text.replace(ATTR, swap) : seg.text
   return foString.slice(0, styleClose) + rules.join('') + out
+}
+
+/** A data: URL shorter than this stays where it is written: a form-control icon costs less
+ *  than the bookkeeping. */
+const SHARED_URL_MIN = 1024
+/** Blink drops a custom property whose value passes 2,097,152 characters. */
+const SHARED_URL_MAX = 2000000
+const UNUSED_LAYER = new RegExp(`(${SHARED_LAYER}\\d+):\\s*$`)
+
+/**
+ * Write an image that several elements use through CSS once: from its second use, a data:
+ * URL in a style attribute or in the engine's own sheet becomes `var(--snapdom-uN)`, declared
+ * in one `:root` rule of that sheet (#600: 60 icons on one sprite carried 60 copies of it;
+ * the issue's demo went from 18.4M to 1.4M characters). The background pass already shares
+ * what it writes (shareLayers, background.js); this covers the rest: an image in the page's
+ * own CSS, copied into each class rule, pseudo-element rules, and the first use the
+ * background pass leaves as written. String-level, like the interning below, so the retained
+ * clone keeps its URLs.
+ * Left alone: text, other attributes and a kept <style> that show a URL (only the style
+ * attribute of a tag is read: XMLSerializer leaves no raw `<`, `>` or `"` inside an
+ * attribute value), fonts (`var()` has no meaning in @font-face), and the style of an
+ * element compress downsampled, whose value restoreCompressedAssets compares as written.
+ * Pinned by __tests__/engine.svg.sharedUrls.test.js.
+ * @param {string} foString serialized <foreignObject> markup (first <style> holds the CSS)
+ * @returns {string}
+ */
+function shareDataUrls(foString) {
+  // Looked for by its colon: base64 has none, so the search crosses an embedded image without
+  // stopping (benchmark scene `images`, a recapture: 9.55 ms with `data:image/`, 9.10 with
+  // this, the same as without the pass).
+  const first = foString.indexOf(':image/')
+  if (first === -1) return foString
+  const styleClose = foString.indexOf('</style>')
+  if (styleClose === -1) return foString
+  let hasAssets
+  // Whether the url() at `at`, ending at `end`, sits in the style attribute of a tag that
+  // compress left alone.
+  const shareable = (at, end) => {
+    const eq = foString.lastIndexOf('="', at)
+    if (eq < 6 || !foString.startsWith(' style', eq - 6)) return false
+    const tag = foString.lastIndexOf('<', eq)
+    if (tag < foString.lastIndexOf('>', eq)) return false
+    if (!(hasAssets ??= foString.includes(' data-snapdom-asset='))) return true
+    const valueEnd = foString.indexOf('"', end)
+    return !foString.slice(tag, eq).includes(' data-snapdom-asset=') &&
+      !foString.slice(valueEnd, foString.indexOf('>', valueEnd)).includes(' data-snapdom-asset=')
+  }
+  const uses = [] // [start, end, URL] of each url(...); a null URL is a span to drop
+  const counts = new Map()
+  let sheetUses = 0
+  // One pass over every data: image, an <img> source included, told apart by what precedes
+  // it. Chromium and WebKit write a style attribute back quoted (`&quot;`); Firefox keeps
+  // the author's text, quoted or not.
+  for (let colon = first; colon !== -1; colon = foString.indexOf(':image/', colon + 7)) {
+    if (!foString.startsWith('data', colon - 4)) continue
+    const data = colon - 4
+    const sheet = data < styleClose
+    let open, close
+    if (foString.startsWith('url("', data - 5)) { if (!sheet) continue; open = 5; close = '")' }
+    else if (sheet) continue
+    else if (foString.startsWith('url(&quot;', data - 10)) { open = 10; close = '&quot;)' }
+    else if (foString.startsWith('url(', data - 4)) { open = 4; close = ')' }
+    else if (foString.startsWith('url(\'', data - 5)) { open = 5; close = '\')' }
+    else continue
+    const at = data - open
+    const urlEnd = foString.indexOf(close, data)
+    if (urlEnd === -1) break
+    if (sheet && urlEnd > styleClose) continue
+    const end = urlEnd + close.length
+    // The declaration of a layer the background pass shared (shareLayers) and compress then
+    // replaced on every node that used it: nothing reads it, and it is the full image.
+    const declared = !sheet && UNUSED_LAYER.exec(foString.slice(Math.max(0, at - 32), at))
+    const size = urlEnd - data
+    if (declared && foString.indexOf(`var(${declared[1]})`) === -1) {
+      uses.push([at - declared[0].length, foString[end] === ';' ? end + 1 : end, null])
+    } else if (size >= SHARED_URL_MIN && size <= SHARED_URL_MAX && (sheet || shareable(at, end))) {
+      const url = foString.slice(data, urlEnd)
+      // Written back between double quotes: nothing in it may end or escape that string.
+      if (!/[\\'()\s]|&quot;/.test(url)) {
+        uses.push([at, end, url])
+        counts.set(url, (counts.get(url) || 0) + 1)
+        if (sheet) sheetUses++
+      }
+    }
+    colon = end - 7
+  }
+  const names = new Map()
+  let declarations = ''
+  for (const [url, n] of counts) {
+    if (n < 2) continue
+    names.set(url, `--snapdom-u${names.size}`)
+    declarations += `--snapdom-u${names.size - 1}:url("${url}");`
+  }
+  if (!names.size && !uses.some((use) => use[2] === null)) return foString
+  let out = ''
+  let cursor = 0
+  for (let i = 0; i <= uses.length; i++) {
+    if (i === sheetUses) {
+      out += foString.slice(cursor, styleClose) + (declarations && `:root{${declarations}}`)
+      cursor = styleClose
+    }
+    if (i === uses.length) break
+    const [start, end, url] = uses[i]
+    const name = url === null ? '' : names.get(url)
+    if (name === undefined) continue
+    out += foString.slice(cursor, start) + (name && `var(${name})`)
+    cursor = end
+  }
+  return out + foString.slice(cursor)
 }
 
 /** The selectors of one retained <style>'s text, or null when interning cannot be shown safe
@@ -780,7 +890,7 @@ export async function composeAndSerialize(state, ex) {
   ].join(' ').trim()
   const svgHeader = `<svg xmlns="${svgNS}" width="${svgOutW}" height="${svgOutH}" viewBox="0 0 ${vbW} ${vbH}" font-size="${rootFontSize}px">${group ? `<g transform="${group}">` : ''}`
   const svgFooter = group ? '</g></svg>' : '</svg>'
-  svgString = svgHeader + internInlineStyles(foString, tree) + svgFooter
+  svgString = svgHeader + internInlineStyles(shareDataUrls(foString), tree) + svgFooter
   // #552: macOS Preview / Quick Look drew an inline <svg> under `zoom` at twice its size, so
   // svg files swap in the unzoomed wrapper tags kept here.
   // Pinned by __tests__/engine.svg.layoutZoom.test.js.
