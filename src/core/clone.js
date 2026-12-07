@@ -453,9 +453,92 @@ function siblingGap(el, r, dir) {
   return g >= 0 ? g : null
 }
 
+/** Boxes that hold table rows. */
+const ROW_PARENT_DISPLAY = /^(table-row-group|table-header-group|table-footer-group|table|inline-table)$/
+const ROW_GROUP_DISPLAY = /^table-(row|header|footer)-group$/
+
+/** Whether a culled element is a table row that gives the table nothing but its height and,
+ *  where borders collapse, its own borders: no counters, not collapsed, not an anchor. A
+ *  rowspan cell that reaches the window keeps its row out of the cull (isOutsideClip). */
+function isPlainRow(el) {
+  const cs = getStyle(el)
+  return cs.display === 'table-row' && !isSVGEl(el) && cs.visibility !== 'collapse' &&
+    (cs.position === 'static' || cs.position === 'relative') &&
+    cs.counterReset === 'none' && cs.counterIncrement === 'none' && (cs.counterSet || 'none') === 'none' &&
+    (cs.anchorName || 'none') === 'none' && (cs.zoom || '1') === '1' &&
+    ROW_PARENT_DISPLAY.test(el.parentElement ? getStyle(el.parentElement).display : '')
+}
+
+/** The border of `side` that wins where borders collapse, among a row's own and its cells':
+ *  `hidden` first, then the widest. As `[width, style, color]`, or null for none. */
+function collapsedRowBorder(row, side) {
+  let best = null
+  let widest = 0
+  for (const el of [row, ...row.children]) {
+    const cs = getStyle(el)
+    const style = cs.getPropertyValue(`border-${side}-style`)
+    if (style === 'none') continue
+    const width = cs.getPropertyValue(`border-${side}-width`)
+    if (style === 'hidden') return [width, style, 'transparent']
+    if (parseFloat(width) > widest) {
+      widest = parseFloat(width)
+      best = [width, style, cs.getPropertyValue(`border-${side}-color`)]
+    }
+  }
+  return best
+}
+
 /**
- * Fold each run of culled block siblings into one spacer as tall as the live run. The spacer
- * is a plain block whatever rule matches it: an author `overflow:hidden` made it dodge a float
+ * What the husk of a culled row, or of a run of them from `first` to `last`, needs besides
+ * its height: where borders collapse, the borders its neighbours resolve theirs against. The
+ * top and bottom ones are the row's or its cells', whichever wins: without them the rows of
+ * the window moved by a share of the border (rows with a 12px bottom border, 300 of them, a
+ * window at 40%: 2 to 5px with the border on the cells; -1px in Chromium and up to 2px in
+ * Firefox with a 3px border on the rows). Pinned by `__tests__/core.clip.test.js`.
+ * @param {Element} first
+ * @param {Element} [last]
+ * @returns {string}
+ */
+function rowHuskCss(first, last = first) {
+  let css = 'display:table-row;'
+  if (getStyle(first).borderCollapse !== 'collapse') return css
+  for (const [side, row, cells] of [['top', first, true], ['bottom', last, true], ['left', first, false], ['right', first, false]]) {
+    const cs = getStyle(row)
+    const style = cs.getPropertyValue(`border-${side}-style`)
+    const border = cells ? collapsedRowBorder(row, side)
+      : style === 'none' ? null : [cs.getPropertyValue(`border-${side}-width`), style, cs.getPropertyValue(`border-${side}-color`)]
+    if (border) css += `border-${side}:${border.join(' ')};`
+  }
+  return css
+}
+
+/**
+ * Give the husk of culled rows one empty cell across the table when it carries a collapsed
+ * border. WebKit resolves no border against a row without cells: rows with a 12px bottom
+ * border landed 1px high in the window, and 2 to 3px low with the border on the cells. Not
+ * under `table-layout: fixed`, where the cells of the first row size the columns. Pinned by
+ * `__tests__/core.clip.test.js`.
+ * @param {Element} husk - styled by rowHuskCss
+ * @param {Element} row - a culled row the husk stands for
+ */
+function addCollapseCell(husk, row) {
+  if (!husk.style.borderTopStyle && !husk.style.borderBottomStyle) return
+  let table = row.parentElement
+  while (table && !/^(inline-)?table$/.test(getStyle(table).display)) table = table.parentElement
+  if (!table || getStyle(table).tableLayout === 'fixed') return
+  let span = 0
+  for (const cell of row.children) span += cell.colSpan || 1
+  const cell = husk.ownerDocument.createElement('td')
+  cell.setAttribute('colspan', String(span || 1))
+  cell.style.cssText = 'display:table-cell;padding:0;border:0'
+  husk.appendChild(cell)
+}
+
+/**
+ * Fold each run of culled block siblings into one spacer as tall as the live run, and each
+ * run of culled table rows into one empty row (#602: a 5,000-row table clipped to a window
+ * styled every row outside it, first capture 234 to 44 ms in Chromium, 278 to 53 in Firefox,
+ * 255 to 46 in WebKit). The spacer is a plain block whatever rule matches it: an author `overflow:hidden` made it dodge a float
  * and dropped the window one float lower. Shells keep sibling selectors matching.
  * @param {Element} parent - a clone parent of husks
  * @param {Map<Element, Element>} husks - husk to culled source; folded husks are removed
@@ -466,14 +549,17 @@ function foldClipRuns(parent, husks, shells, standIns) {
   const kids = [...parent.childNodes]
   for (let i = 0; i < kids.length; i++) {
     const head = husks.get(kids[i])
-    if (!head || !stacksBlocks(head.parentElement) || !foldsIntoRun(head)) continue
+    if (!head) continue
+    const rows = isPlainRow(head)
+    if (!rows && (!stacksBlocks(head.parentElement) || !foldsIntoRun(head))) continue
+    const folds = rows ? isPlainRow : foldsIntoRun
     const members = [kids[i]]
     let end = i
     let last = head
     for (let j = i + 1; j < kids.length; j++) {
       const node = husks.get(kids[j])
       if (node) {
-        if (!foldsIntoRun(node) || !nextInFlow(last, node)) break
+        if (!folds(node) || !nextInFlow(last, node)) break
         members.push(kids[j])
         last = node
         end = j
@@ -487,18 +573,26 @@ function foldClipRuns(parent, husks, shells, standIns) {
       let width = 0
       for (const h of members) {
         const node = husks.get(h)
-        const cs = getStyle(node)
-        width = Math.max(width, node.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0))
+        if (!rows) {
+          const cs = getStyle(node)
+          width = Math.max(width, node.offsetWidth + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0))
+        }
         husks.delete(h)
       }
       standIns.set(head, members[0]).set(last, members[0])
       const height = b.bottom - a.top
-      const top = siblingGap(head, a, -1) ?? (parseFloat(getStyle(head).marginTop) || 0)
-      const bottom = siblingGap(last, b, 1) ?? (parseFloat(getStyle(last).marginBottom) || 0)
-      members[0].style.cssText = 'display:block;position:static;float:none;box-sizing:border-box;padding:0;border:0;' +
-        `width:${width}px;min-width:${width}px;max-width:${width}px;` +
-        `height:${height}px;min-height:${height}px;max-height:${height}px;` +
-        `margin:${top}px 0 ${bottom}px;overflow:visible;contain:none;clear:none;visibility:hidden`
+      if (rows) {
+        members[0].style.cssText = rowHuskCss(head, last) +
+          `height:${height}px;min-height:${height}px;max-height:${height}px;box-sizing:border-box;visibility:hidden`
+        addCollapseCell(members[0], last)
+      } else {
+        const top = siblingGap(head, a, -1) ?? (parseFloat(getStyle(head).marginTop) || 0)
+        const bottom = siblingGap(last, b, 1) ?? (parseFloat(getStyle(last).marginBottom) || 0)
+        members[0].style.cssText = 'display:block;position:static;float:none;box-sizing:border-box;padding:0;border:0;' +
+          `width:${width}px;min-width:${width}px;max-width:${width}px;` +
+          `height:${height}px;min-height:${height}px;max-height:${height}px;` +
+          `margin:${top}px 0 ${bottom}px;overflow:visible;contain:none;clear:none;visibility:hidden`
+      }
       for (let k = 1; k < members.length; k++) {
         if (shells) members[k].style.cssText = 'display:none!important'
         else members[k].remove()
@@ -546,6 +640,7 @@ const PLAIN_HUSK_DISPLAY = /^(block|flow-root|list-item|flex|grid|inline-block|i
  * @returns {string}
  */
 function plainHuskCss(node) {
+  if (isPlainRow(node)) return rowHuskCss(node)
   const cs = getStyle(node)
   if (isSVGEl(node) || node.localName === 'legend' || !PLAIN_HUSK_DISPLAY.test(cs.display) ||
       cs.float !== 'none' || cs.clear !== 'none' || cs.position === 'absolute' || cs.position === 'fixed' ||
@@ -606,15 +701,31 @@ function dressClipHusk(husk, node, clip, restyle) {
   // The layout is read after restyle, in the order a clip capture has always read it.
   if (!fit) {
     fit = { css, ...measureHusk(node, clip) }
+    // The rows of a culled row group, as one extent (#601): from its first row to its last,
+    // because WebKit's box for the group reaches past them under border-spacing.
+    if (ROW_GROUP_DISPLAY.test(getStyle(node).display) && node.firstElementChild) {
+      fit.rows = clipRect(node.lastElementChild, clip).bottom - clipRect(node.firstElementChild, clip).top
+    }
     clip.fits?.set(node, fit)
   }
+  // An empty row group has no height in Firefox and WebKit whatever its `height` says, and
+  // no border-spacing in Chromium, so the rows kept in the window moved or left it. One empty
+  // row as tall as the group's rows holds its slot in all three. `!important` against a kept
+  // <style> that sizes rows.
+  if (fit.rows > 0) {
+    const row = husk.ownerDocument.createElement('div')
+    row.style.cssText = rowHuskCss(node.firstElementChild, node.lastElementChild) +
+      `display:table-row!important;height:${fit.rows}px!important;visibility:hidden!important`
+    addCollapseCell(row, node.lastElementChild)
+    husk.appendChild(row)
+  } else if (css && husk.style.display === 'table-row') addCollapseCell(husk, node)
   const { width, height } = fit
   if (width > 0) {
     husk.style.width = `${width}px`
     husk.style.minWidth = `${width}px`
     husk.style.maxWidth = `${width}px`
   }
-  if (height > 0) {
+  if (height > 0 && !fit.rows) {
     husk.style.height = `${height}px`
     husk.style.minHeight = `${height}px`
     husk.style.maxHeight = `${height}px`

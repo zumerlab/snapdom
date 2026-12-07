@@ -503,6 +503,68 @@ describe('clip option (region capture)', () => {
 
 // #525: the 200px band is a ceiling, not a constant. A box inside it is kept only when its
 // own painting (shadows, outline, filters, pseudos, ancestor filters) can reach the window.
+// A table mostly outside the window. Culled rows fold into one empty row per run (#602), and
+// a culled row group keeps its height through one empty row (#601).
+describe('clip: tables', () => {
+  const RED = [255, 0, 0]
+
+  /** A table of `groups` row groups with `rows` rows each; `target` is [group, row]. */
+  function table({ groups = 1, rows, target, css = '', rowCss = '', tableCss = 'border-collapse:collapse' }) {
+    const el = mount(document.createElement('table'))
+    el.style.cssText = `width:400px;${tableCss}`
+    el.innerHTML = Array.from({ length: groups }, (_, g) => '<tbody>' + Array.from({ length: rows }, (_, r) =>
+      `<tr style="${rowCss}${g === target[0] && r === target[1] ? 'background:rgb(255,0,0)' : ''}"><td style="height:30.4px;padding:0;${css}">g${g}r${r}</td></tr>`).join('') + '</tbody>').join('')
+    return el.tBodies[target[0]].rows[target[1]]
+  }
+
+  /** The pixels at the top, middle and bottom of a capture clipped to `row`. */
+  async function rowPixels(row) {
+    const r = row.getBoundingClientRect()
+    const clip = { x: r.left + window.scrollX, y: Math.ceil(r.top + window.scrollY), width: r.width, height: Math.floor(r.height) - 1 }
+    const canvas = await snapdom.toCanvas(document.body, { clip, dpr: 1 })
+    const ctx = canvas.getContext('2d')
+    return [1, clip.height >> 1, clip.height - 2].map((y) => [...ctx.getImageData(350, y, 1, 1).data.slice(0, 3)])
+  }
+
+  it('a run of culled rows costs one row, and the window stays where the page has it (#602)', async () => {
+    const row = table({ rows: 400, target: [0, 250] })
+    const r = row.getBoundingClientRect()
+    const clip = { x: r.left + window.scrollX, y: Math.ceil(r.top + window.scrollY), width: r.width, height: 28 }
+    const url = await snapdom.toRaw(document.body, { clip })
+    expect((decodeSvg(url).match(/<tr/g) || []).length).toBeLessThan(6)
+    expect(await rowPixels(row)).toEqual([RED, RED, RED])
+  })
+
+  it('culled row groups keep the rows of the window in place (#601)', async () => {
+    expect(await rowPixels(table({ groups: 12, rows: 20, target: [8, 7] }))).toEqual([RED, RED, RED])
+  })
+
+  it('culled row groups keep their border-spacing (#601)', async () => {
+    const row = table({ groups: 12, rows: 20, target: [8, 7], tableCss: 'border-collapse:separate;border-spacing:0 8px' })
+    expect(await rowPixels(row)).toEqual([RED, RED, RED])
+  })
+
+  it('culled rows keep the collapsed borders the rows of the window resolve against', async () => {
+    // A row's own border widens the row under border-collapse. Without it on the folded row
+    // the rows below moved by a share of it (Chromium -1px, Firefox up to 2px at 3px borders).
+    const row = table({ rows: 120, target: [0, 80], rowCss: 'border-bottom:12px solid rgb(0,0,255);' })
+    row.cells[0].innerHTML = '<i style="display:block;width:100px;height:10px;background:rgb(0,160,0)"></i>'
+    const r = row.querySelector('i').getBoundingClientRect()
+    const clip = { x: r.left + window.scrollX, y: Math.round(r.top + window.scrollY) - 8, width: 100, height: 26 }
+    const ctx = (await snapdom.toCanvas(document.body, { clip, dpr: 1 })).getContext('2d')
+    const green = (y) => { const px = ctx.getImageData(50, y, 1, 1).data; return px[1] > 120 && px[0] < 60 && px[2] < 60 }
+    expect([6, 9, 16, 19].map(green)).toEqual([false, true, true, false])
+  })
+
+  it('a culled row that counts keeps its own husk and its style', async () => {
+    const row = table({ rows: 60, target: [0, 40], rowCss: 'counter-increment:line;' })
+    const r = row.getBoundingClientRect()
+    const clip = { x: r.left + window.scrollX, y: Math.ceil(r.top + window.scrollY), width: r.width, height: 28 }
+    const url = await snapdom.toRaw(document.body, { clip })
+    expect((decodeSvg(url).match(/<tr/g) || []).length).toBeGreaterThan(50)
+  })
+})
+
 describe('clip: ink-aware cull band (#525)', () => {
   const redAt = async (clip, y) => {
     const canvas = await snapdom.toCanvas(document.body, { clip, dpr: 1 })
