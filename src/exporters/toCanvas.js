@@ -96,15 +96,39 @@ function inkProbe(img, kx, ky) {
 }
 
 /**
+ * How long the probe's reads must hold still before a draw, for the largest raster the svg
+ * embeds. WebKit paints a nested raster some time after decode(), longer for a larger file,
+ * and on an opaque capture two equal reads a frame apart were both taken without it: the
+ * first scaled-up export of a capture whose backgrounds compress had downsampled painted
+ * them blank (#600). Real Safari 27.0.1, a fresh svg with one noise PNG as a background: a
+ * 0.8 MB data URL painted 5 to 20 ms after decode, 3.1 MB 18 to 30 ms, 9.7 MB 50 to 56 ms,
+ * and a 51 KB one at once. Under 500,000 characters the two reads stay as they were.
+ * Pinned on WebKit by the scale 4 case of __tests__/module.background.shared.test.js.
+ * @param {string} svgText
+ * @returns {number} milliseconds
+ */
+function nestedRasterSettle(svgText) {
+  let largest = 0
+  const end = /[^"'&)\s]*/y
+  for (let at = svgText.indexOf(':image/'); at !== -1; at = svgText.indexOf(':image/', end.lastIndex)) {
+    end.lastIndex = at
+    end.exec(svgText)
+    largest = Math.max(largest, end.lastIndex - at)
+  }
+  return largest < 500000 ? 0 : Math.min(120, 24 + largest / 125000)
+}
+
+/**
  * WebKit resolves img.decode() before embedded @font-face fonts (#219770) and nested raster
  * images (#394) paint, so the first draw is blank or in a fallback font. Probe until ink
  * appears, bounded; a blind two-frame wait cost ~33ms on every Safari export.
  * @param {HTMLImageElement} img
  * @param {boolean} verify - Svg has fonts/nested images (longer deadline, stable reads)
  * @param {(() => {ink: boolean, sig: number}) | null} probe - from inkProbe()
+ * @param {number} [settle] - nestedRasterSettle of the svg
  * @returns {Promise<boolean>} whether ink was seen (false on deadline, or when unknowable)
  */
-async function waitForImgPaint(img, verify, probe) {
+async function waitForImgPaint(img, verify, probe, settle = 0) {
   markInternalNode(img)
   img.style.cssText = 'position:fixed;left:-99999px;top:-99999px;pointer-events:none'
   document.body.appendChild(img)
@@ -118,10 +142,13 @@ async function waitForImgPaint(img, verify, probe) {
     // decode (Safari 27.0.1). Two equal reads cost +10 to 25 ms. Held by live parity (d449).
     const deadline = performance.now() + (verify ? 600 : 150)
     let last = null
+    let since = performance.now()
     for (;;) {
       let read
       try { read = probe() } catch { return false }
-      if (read.ink && (!verify || read.sig === last)) return true
+      if (read.sig !== last) since = performance.now()
+      else if (read.ink && performance.now() - since >= settle) return true
+      if (read.ink && !verify) return true
       last = read.sig
       if (performance.now() > deadline) return read.ink
       await frame()
@@ -327,6 +354,7 @@ export async function toCanvas(url, options, env = {}) {
   let src = url
   let shadowNaturalOnly = false
   let needsPaintVerify = false
+  let settle = 0
   // A crop is a viewBox rewrite; anything else would return the whole page silently.
   if (crop && !isSvgDataURL(url)) {
     throw new RangeError('[SnapDOM] Only SVG captures can be cropped.')
@@ -353,6 +381,7 @@ export async function toCanvas(url, options, env = {}) {
             // WebKit paints embedded fonts and nested raster images late (#219770/#394);
             // only then is the verified-draw ladder worth waiting on.
             needsPaintVerify = /@font-face|data:image\//i.test(svgText)
+            settle = nestedRasterSettle(svgText)
           }
           // Clamp the cropped header, not the full document's.
           if (oversized || crop) svgText = clampSvgTextRasterSize(svgText, options, env) // #425: keep within decode limits
@@ -492,7 +521,7 @@ export async function toCanvas(url, options, env = {}) {
     const probe = isSafari() && !srcCanvas ? inkProbe(img, drawW / Math.max(1, natW), drawH / Math.max(1, natH)) : null
     let inkBefore = false
     if (probe) {
-      inkBefore = await waitForImgPaint(img, needsPaintVerify, probe)
+      inkBefore = await waitForImgPaint(img, needsPaintVerify, probe, settle)
     }
 
     const paint = () => {
