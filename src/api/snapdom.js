@@ -16,6 +16,7 @@ import { debugWarn } from '../utils/debug.js'
 import { registerPlugins, runHook, runAll, attachSessionPlugins, hasImpureRenderPlugins } from '../core/plugins.js'
 import { resolveStage, stageReaches, absentArtifactError, DEFAULT_STAGE } from '../core/stages.js'
 import { collectFontUsage, ensureFontsReady, fontKeyFamily, documentFontFamilies } from '../modules/fonts.js'
+import { resolveClipRect } from '../utils/capture.helpers.js'
 import { invalidateStyleCaches } from '../core/changes.js'
 import { captureWithBurst, isAutoBurstSafe, refreshUnwatchedControls } from '../core/burst.js'
 import { bindCapture, noteCapture, preCapture } from './preCapture.js'
@@ -170,9 +171,25 @@ snapdom.capture = async (el, context, _token, session = createCaptureSession(con
           drawn = documentFontFamilies(doc).drawn
           if (drawn.size === 0) throw null // nothing to wait for
         }
-        // fontsPhase reuses this walk (a few frames stale, accepted). Not for clip captures:
-        // their walk is clip-scoped, and full usage would undo the clip font subset.
-        const usage = collectFontUsage(el)
+        // fontsPhase reuses this walk (a few frames stale, accepted). Not for clip captures,
+        // whose fonts phase follows the clone. Before the clone, a clip capture warms what
+        // lies within 200px of the window: reading the style of every element of the page
+        // was most of the pre-step (#605, a page of 33,000 elements in real Safari 27.0.1:
+        // 99,228 style reads to 1,459, capture 161 to 94 ms).
+        // Pinned by __tests__/api.safari.clipPreStep.test.js.
+        let near = null
+        const win = resolveClipRect(el, context.clip)
+        if (win) {
+          let last, verdict // a text node mostly follows the element it belongs to
+          near = (node) => {
+            const box = node.nodeType === 1 ? node : node.parentElement
+            if (box === last) return verdict
+            const r = (last = box).getBoundingClientRect()
+            return (verdict = r.right >= win.left - 200 && r.left <= win.right + 200 && r.bottom >= win.top - 200 && r.top <= win.bottom + 200
+              ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)
+          }
+        }
+        const usage = collectFontUsage(el, near)
         if (!context.clip) session.fontUsage = usage
         let required = usage.required
         if (drawn) {

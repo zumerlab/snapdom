@@ -1169,11 +1169,14 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
  * Collect the font variants and codepoints a subtree uses in one walk on the memoized getStyle
  * cache. Every family in a fallback chain counts (#357), and so does pseudo content. The Safari
  * pre-step (snapdom.js) runs it and hands the result on, so a non-clip capture pays once.
+ * A clip capture narrows the walk with `filter`, the TreeWalker's own: FILTER_REJECT leaves a
+ * whole subtree out (what the clone culled, #604), FILTER_SKIP one node (a box far from the
+ * window before there is a clone, #605). `root` itself is always read.
  * @param {Element} root
- * @param {((el: Element) => boolean)|null} [keep] - Clip mode: skip elements outside the window
+ * @param {((node: Node) => number)|null} [filter] - a NodeFilter callback for elements and text nodes
  * @returns {{required: Set<string>, usedCodepoints: Set<number>}}
  */
-export function collectFontUsage(root, keep) {
+export function collectFontUsage(root, filter = null) {
   const required = /* @__PURE__ */ new Set()
   const usedCodepoints = /* @__PURE__ */ new Set()
   if (!root) return { required, usedCodepoints }
@@ -1228,14 +1231,12 @@ export function collectFontUsage(root, keep) {
     const tree = trees[i]
     if (tree.nodeType === Node.ELEMENT_NODE) visitElement(tree)
     if (tree.shadowRoot) trees.push(tree.shadowRoot)
-    const walker = (root.ownerDocument || document).createTreeWalker(tree, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, null)
+    const walker = (root.ownerDocument || document).createTreeWalker(tree, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, filter)
     while (walker.nextNode()) {
       const n = walker.currentNode
       if (n.nodeType === Node.TEXT_NODE) {
-        if (keep && n.parentElement && !keep(n.parentElement)) continue
         pushText(n.nodeValue || '')
       } else {
-        if (keep && !keep(/** @type {Element} */ (n))) continue
         visitElement(/** @type {Element} */ (n))
         if (n.shadowRoot) trees.push(n.shadowRoot)
       }

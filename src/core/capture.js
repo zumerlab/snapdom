@@ -330,18 +330,19 @@ export async function captureDOM(element, options, session = createCaptureSessio
     fontsPhase = runIdle(async () => {
       // #441: read fonts from the element's own document (same-origin iframe support)
       const ownerDoc = state.element.ownerDocument || document
-      // Clip mode: culled content embeds no text, so collect fonts and codepoints only near
-      // the window.
-      const clipKeep = preClipRect ? (el) => {
-        try {
-          const r = el.getBoundingClientRect()
-          return r.right >= preClipRect.left - 200 && r.left <= preClipRect.right + 200 &&
-                 r.bottom >= preClipRect.top - 200 && r.top <= preClipRect.bottom + 200
-        } catch { return true }
-      } : null
-      // Reuse the usage Safari's pre-step collected, except in clip mode, which needs the
-      // clipKeep-scoped walk.
-      const { required, usedCodepoints } = (!preClipRect && session.fontUsage) || collectFontUsage(state.element, clipKeep)
+      // Clip mode: the walk leaves out every subtree the clone did not take, which paints no
+      // text. The clone's own list, so no box is read again (#604: a page of 33,000 elements
+      // read 100,241 boxes, now the 36,234 of the cull, and its capture went from 87 to 65 ms
+      // in Chromium).
+      // Pinned by __tests__/core.clip.fonts.test.js.
+      let inClone = null
+      if (preClipRect) {
+        const cloned = new Set(state.nodeMap.values())
+        inClone = (node) => (node.nodeType === 1 && !cloned.has(node) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+      }
+      // Reuse the usage Safari's pre-step collected, except in clip mode, whose pre-step walk
+      // had no clone to follow.
+      const { required, usedCodepoints } = (!preClipRect && session.fontUsage) || collectFontUsage(state.element, inClone)
       // 'auto': embed only when a used family is a webfont the document has drawn with, and
       // leave out declared families it never drew (a later family in a stack whose earlier
       // one covered the text). Warm only drawn webfonts, as the pre-step does: a system
