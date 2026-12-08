@@ -252,6 +252,11 @@ function generatesPseudo(el, gate, pseudo) {
 /**
  * How far the element's painting can reach outside its border box. A generated
  * ::before/::after gets the full CLIP_CULL_MARGIN, since it is not in the rect.
+ * Known limit: a ::before/::after positioned (fixed or absolute) into the window from an
+ * element farther than that margin is culled with it, on all three engines; a real child
+ * in the same place is kept by the escape scan of isOutsideClip. Left so on 2026-12-09:
+ * the fix needs the stylesheet scan to gate positioned pseudo rules and a box computed
+ * from the pseudo's style, on the hot path of the cull, and no page has reported it.
  * @param {Element} el
  * @param {CSSStyleDeclaration} cs
  * @param {{root: Element}} clip
