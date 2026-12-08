@@ -15,7 +15,7 @@ import { runHook } from '../core/plugins.js'
 import { sessionWarn, debugWarn } from '../utils/debug.js'
 import { isInternalNode, markInternalNode } from '../utils/ownership.js'
 import { freezeLineBreaks, lineRisk } from '../modules/lineBreaks.js'
-import { SHARED_LAYER } from '../modules/background.js'
+import { SHARED_LAYER, SHARED_VALUE_MAX } from '../modules/background.js'
 import {
   assembleCaptureCSS,
   estimateKeptHeight,
@@ -174,8 +174,6 @@ function internInlineStyles(foString, fo) {
 /** A data: URL shorter than this stays where it is written: a form-control icon costs less
  *  than the bookkeeping. */
 const SHARED_URL_MIN = 1024
-/** Blink drops a custom property whose value passes 2,097,152 characters. */
-const SHARED_URL_MAX = 2000000
 const UNUSED_LAYER = new RegExp(`(${SHARED_LAYER}\\d+):\\s*$`)
 
 /**
@@ -216,9 +214,15 @@ function shareDataUrls(foString) {
     return !foString.slice(tag, eq).includes(' data-snapdom-asset=') &&
       !foString.slice(valueEnd, foString.indexOf('>', valueEnd)).includes(' data-snapdom-asset=')
   }
-  const uses = [] // [start, end, URL] of each url(...); a null URL is a span to drop
-  const counts = new Map()
+  const uses = [] // [start, end, URL] of each url(...); a null URL is a span to drop, none one to keep
   let sheetUses = 0
+  // The data: images of one declaration, as the indexes of `uses` it holds and the characters
+  // of them all: past SHARED_VALUE_MAX none is shared, because the limit counts the value
+  // after substitution (two layers of 1.5M each painted nothing in Chromium and Firefox).
+  let held = []
+  let total = 0
+  let lastEnd = -1
+  const unshare = () => { if (total > SHARED_VALUE_MAX) for (const i of held) uses[i][2] = undefined }
   // One pass over every data: image, an <img> source included, told apart by what precedes
   // it. Chromium and WebKit write a style attribute back quoted (`&quot;`); Firefox keeps
   // the author's text, quoted or not.
@@ -238,23 +242,35 @@ function shareDataUrls(foString) {
     if (urlEnd === -1) break
     if (sheet && urlEnd > styleClose) continue
     const end = urlEnd + close.length
+    // Between two layers of one declaration there is no `;`, brace or raw quote.
+    if (lastEnd === -1 || at - lastEnd > 512 || /[;{}"]/.test(foString.slice(lastEnd, at))) {
+      unshare()
+      held = []
+      total = 0
+    }
+    lastEnd = end
     // The declaration of a layer the background pass shared (shareLayers) and compress then
     // replaced on every node that used it: nothing reads it, and it is the full image.
     const declared = !sheet && UNUSED_LAYER.exec(foString.slice(Math.max(0, at - 32), at))
     const size = urlEnd - data
     if (declared && foString.indexOf(`var(${declared[1]})`) === -1) {
       uses.push([at - declared[0].length, foString[end] === ';' ? end + 1 : end, null])
-    } else if (size >= SHARED_URL_MIN && size <= SHARED_URL_MAX && (sheet || shareable(at, end))) {
-      const url = foString.slice(data, urlEnd)
-      // Written back between double quotes: nothing in it may end or escape that string.
-      if (!/[\\'()\s]|&quot;/.test(url)) {
-        uses.push([at, end, url])
-        counts.set(url, (counts.get(url) || 0) + 1)
-        if (sheet) sheetUses++
+    } else {
+      total += size
+      if (size >= SHARED_URL_MIN && size <= SHARED_VALUE_MAX && (sheet || shareable(at, end))) {
+        const url = foString.slice(data, urlEnd)
+        // Written back between double quotes: nothing in it may end or escape that string.
+        if (!/[\\'()\s]|&quot;/.test(url)) {
+          held.push(uses.push([at, end, url]) - 1)
+          if (sheet) sheetUses++
+        }
       }
     }
     colon = end - 7
   }
+  unshare()
+  const counts = new Map()
+  for (const use of uses) if (use[2]) counts.set(use[2], (counts.get(use[2]) || 0) + 1)
   const names = new Map()
   let declarations = ''
   for (const [url, n] of counts) {

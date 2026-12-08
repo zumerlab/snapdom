@@ -73,24 +73,31 @@ const BORDER_AUX_PROPS = [
 /** Prefix of the custom properties shareLayers declares on the clone root. */
 export const SHARED_LAYER = '--snapdom-b'
 
+/** The longest value a declaration may substitute to. Blink and Gecko drop one that holds a
+ *  `var()` once it passes 2,097,152 characters. */
+export const SHARED_VALUE_MAX = 2000000
+
 /**
- * A layer writer that gives an image several nodes use one copy in the clone: its first use
- * is written as it is, and from the second the nodes get `var(--snapdom-bN)`, declared on
- * `root`'s inline style. Writing and serializing the copies was most of such a capture (#600:
- * the issue's demo, 60 icons on one sprite and 8 cards on one photo, 254 to 58 ms in Chromium). Only a quoted data: image URL of
- * 1,024 to 2,000,000 characters with nothing to escape: a form-control icon is not worth a
- * property, and Blink drops a custom property past 2,097,152 characters. compress reads the
- * layer back through `root` (compressClonedBackgrounds), and the svg engine drops a
- * declaration nothing uses any more (shareDataUrls).
+ * A writer of one declaration's layers that gives an image several nodes use one copy in the
+ * clone: its first use is written as it is, and from the second the nodes get
+ * `var(--snapdom-bN)`, declared on `root`'s inline style. Writing and serializing the copies
+ * was most of such a capture (#600: the issue's demo, 60 icons on one sprite and 8 cards on
+ * one photo, 254 to 58 ms in Chromium). Only a quoted data: image URL of 1,024 characters or
+ * more with nothing to escape: a form-control icon is not worth a property. A declaration
+ * whose layers together pass SHARED_VALUE_MAX keeps them all as written, because the limit
+ * counts the value after substitution: two layers of 1.2M each, shared, painted nothing in
+ * Chromium and Firefox. compress reads the layer back through `root`
+ * (compressClonedBackgrounds), and the svg engine drops a declaration nothing uses any more
+ * (shareDataUrls).
  * Pinned by __tests__/module.background.shared.test.js.
  * @param {HTMLElement} root - the clone root of this pass
- * @returns {(layer: string) => string}
+ * @returns {(layers: string[]) => string}
  */
 function shareLayers(root) {
   const seen = new Map()
   let next = 0
-  return (layer) => {
-    if (layer.length < 1024 || layer.length > 2000000 || !layer.startsWith('url("data:image/') ||
+  const share = (layer) => {
+    if (layer.length < 1024 || !layer.startsWith('url("data:image/') ||
         !layer.endsWith('")') || layer.indexOf('"', 5) !== layer.length - 2 || layer.includes('\\')) return layer
     const ref = seen.get(layer)
     if (ref) return ref
@@ -99,6 +106,10 @@ function shareLayers(root) {
     root.style.setProperty(name, layer)
     seen.set(layer, `var(${name})`)
     return `var(${name})`
+  }
+  return (layers) => {
+    const value = layers.join(', ')
+    return value.length > SHARED_VALUE_MAX ? value : layers.map(share).join(', ')
   }
 }
 
@@ -110,7 +121,7 @@ function shareLayers(root) {
  * @param {HTMLElement} cloneNode
  * @param {WeakMap} styleCache
  * @param {Object} options
- * @param {(layer: string) => string} share - shareLayers of this pass
+ * @param {(layers: string[]) => string} share - shareLayers of this pass
  */
 async function inlineBackgroundForNode(srcNode, cloneNode, styleCache, options, share) {
   const style = styleCache.get(srcNode) || getStyle(srcNode)
@@ -174,7 +185,7 @@ async function inlineBackgroundForNode(srcNode, cloneNode, styleCache, options, 
     )
 
     if (inlined.some(p => p && p !== 'none' && !/^url\(undefined/.test(p))) {
-      cloneNode.style.setProperty(prop, inlined.map(share).join(', '))
+      cloneNode.style.setProperty(prop, share(inlined))
     }
   }
   // 2) Copy mask layout longhands (position / size / repeat, etc.)

@@ -130,3 +130,43 @@ describe('a shared background that compress downsamples (#600)', () => {
     expect(Math.abs(a[2] - b[2])).toBeGreaterThan(150)
   })
 })
+
+// Two layers of about 1.5M characters each on every tile: each one fits a custom property,
+// but `var(--a), var(--b)` substitutes to 3M, past the 2,097,152 characters Blink and
+// Gecko accept for a value that holds a var(), and the whole background was dropped.
+describe('two large shared layers on one element (#600)', () => {
+  /** 640px of noise with the red channel fixed, about 1.5M characters as a PNG data URL. */
+  function noise(seed, red) {
+    const c = document.createElement('canvas')
+    c.width = c.height = 640
+    const g = c.getContext('2d')
+    const px = g.createImageData(640, 640)
+    let x = seed
+    for (let i = 0; i < px.data.length; i++) {
+      x = (Math.imul(x, 1103515245) + 12345) >>> 0
+      px.data[i] = i % 4 === 3 ? 255 : i % 4 === 0 ? red : x >>> 24
+    }
+    g.putImageData(px, 0, 0)
+    return c.toDataURL('image/png')
+  }
+
+  for (const where of ['inline', 'class']) {
+    it(`paints both layers on every tile, written ${where}`, async () => {
+      const a = noise(1, 255), b = noise(2, 0)
+      expect(a.length + b.length).toBeGreaterThan(2097152)
+      expect(Math.max(a.length, b.length)).toBeLessThan(2000000)
+      const bg = `url(${a}) 50px 50px / 100px 100px no-repeat, url(${b}) 0 0 / 200px 200px no-repeat`
+      const el = mount((where === 'class' ? `<style>.big2{background:${bg}}</style>` : '') +
+        Array.from({ length: 3 }, () => `<div class="big2" style="display:inline-block;width:200px;height:200px;${where === 'inline' ? `background:${bg}` : ''}"></div>`).join(''))
+      el.style.cssText = 'width:600px;font-size:0'
+      const res = await snapdom(el, { burst: false, dpr: 1 })
+      const ctx = (await res.toCanvas({ dpr: 1, scale: 1 })).getContext('2d')
+      for (let tile = 0; tile < 3; tile++) {
+        const upper = ctx.getImageData(tile * 200 + 100, 100, 1, 1).data
+        const lower = ctx.getImageData(tile * 200 + 10, 10, 1, 1).data
+        expect([upper[0], upper[3]], `tile ${tile} upper layer`).toEqual([255, 255])
+        expect([lower[0], lower[3]], `tile ${tile} lower layer`).toEqual([0, 255])
+      }
+    })
+  }
+})
