@@ -15,6 +15,7 @@ import { cache } from '../core/cache.js'
 import { env } from '../core/changes.js'
 import { markInternalNode } from './ownership.js'
 import { splitTopLevel } from '../modules/styleScan.js'
+import { ONE_LINE_PROP } from '../modules/styleFreeze.js'
 import {
   bboxWithOriginFull,
   parseTransformOriginPx,
@@ -290,9 +291,14 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
       cloneEl.parentElement?.insertBefore(ph, cloneEl)
     }
     // System fonts and emoji cannot be embedded and drift ~1-2px in the SVG image, so a box
-    // frozen at its exact width re-wraps; 2px of slack absorbs it unseen. None on an <svg>: a
-    // wider box shifts a viewBox drawing, and it holds no text runs.
-    let boxW = outerSvg ? w : w + 2, boxH = h
+    // frozen at its exact width re-wraps; 2px of slack absorbs it. Only where text can wrap:
+    // the slack is painted with the box, and a fixed 80px swatch came out 82px wide on all
+    // three engines. None on an <svg> (a wider box shifts a viewBox drawing), on a box with
+    // no text, or on one whose text cannot wrap, by its own mode or by freezeOneLine's pin.
+    // Pinned by __tests__/core.clip.fixedWidth.test.js.
+    const wraps = !outerSvg && cloneEl.style.getPropertyValue(ONE_LINE_PROP) !== 'nowrap' &&
+      !/^(nowrap|pre)$/.test(cs.whiteSpace) && /\S/.test(orig.textContent)
+    let boxW = wraps ? w + 2 : w, boxH = h
     // Chromium 148/149 raster bug: an absolute box EXACTLY on the output window edge makes a
     // LATER positioned sibling vanish, and a stuck sticky sits exactly there. Nudge it 1px
     // outside (clipped away) to break the coincidence.
