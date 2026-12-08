@@ -150,14 +150,17 @@ describe('two large shared layers on one element (#600)', () => {
     return c.toDataURL('image/png')
   }
 
-  for (const where of ['inline', 'class']) {
+  // 'gradient': a long layer that is no image between the two, which the svg pass once read
+  // as the end of the declaration.
+  for (const where of ['inline', 'class', 'gradient']) {
     it(`paints both layers on every tile, written ${where}`, async () => {
       const a = noise(1, 255), b = noise(2, 0)
       expect(a.length + b.length).toBeGreaterThan(2097152)
       expect(Math.max(a.length, b.length)).toBeLessThan(2000000)
-      const bg = `url(${a}) 50px 50px / 100px 100px no-repeat, url(${b}) 0 0 / 200px 200px no-repeat`
+      const clear = `linear-gradient(${Array.from({ length: 60 }, (_, i) => `rgba(${i}, 0, 0, 0) ${i}%`).join(', ')})`
+      const bg = `url(${a}) 50px 50px / 100px 100px no-repeat, ${where === 'gradient' ? clear + ', ' : ''}url(${b}) 0 0 / 200px 200px no-repeat`
       const el = mount((where === 'class' ? `<style>.big2{background:${bg}}</style>` : '') +
-        Array.from({ length: 3 }, () => `<div class="big2" style="display:inline-block;width:200px;height:200px;${where === 'inline' ? `background:${bg}` : ''}"></div>`).join(''))
+        Array.from({ length: 3 }, () => `<div class="big2" style="display:inline-block;width:200px;height:200px;${where === 'class' ? '' : `background:${bg}`}"></div>`).join(''))
       el.style.cssText = 'width:600px;font-size:0'
       const res = await snapdom(el, { burst: false, dpr: 1 })
       const ctx = (await res.toCanvas({ dpr: 1, scale: 1 })).getContext('2d')

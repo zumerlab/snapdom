@@ -174,6 +174,7 @@ function internInlineStyles(foString, fo) {
 /** A data: URL shorter than this stays where it is written: a form-control icon costs less
  *  than the bookkeeping. */
 const SHARED_URL_MIN = 1024
+const DECLARATION_END = /[;{}"]/g
 const UNUSED_LAYER = new RegExp(`(${SHARED_LAYER}\\d+):\\s*$`)
 
 /**
@@ -222,6 +223,14 @@ function shareDataUrls(foString) {
   let held = []
   let total = 0
   let lastEnd = -1
+  // Where the declaration that holds `from` ends. The `;` of a `&quot;` ends nothing.
+  const declarationEnd = (from) => {
+    DECLARATION_END.lastIndex = from
+    for (let m; (m = DECLARATION_END.exec(foString));) {
+      if (m[0] !== ';' || !foString.startsWith('&quot', m.index - 5)) return m.index
+    }
+    return foString.length
+  }
   const unshare = () => { if (total > SHARED_VALUE_MAX) for (const i of held) uses[i][2] = undefined }
   // One pass over every data: image, an <img> source included, told apart by what precedes
   // it. Chromium and WebKit write a style attribute back quoted (`&quot;`); Firefox keeps
@@ -242,8 +251,9 @@ function shareDataUrls(foString) {
     if (urlEnd === -1) break
     if (sheet && urlEnd > styleClose) continue
     const end = urlEnd + close.length
-    // Between two layers of one declaration there is no `;`, brace or raw quote.
-    if (lastEnd === -1 || at - lastEnd > 512 || /[;{}"]/.test(foString.slice(lastEnd, at))) {
+    // Between two layers of one declaration there is no `;`, brace or raw quote, however
+    // long what sits between them (a 40-stop gradient is 1,300 characters).
+    if (lastEnd === -1 || declarationEnd(lastEnd) < at) {
       unshare()
       held = []
       total = 0
