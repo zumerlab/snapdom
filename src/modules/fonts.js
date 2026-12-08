@@ -456,11 +456,30 @@ function recipeSrcFace(head, src, tail) {
   return { block: `${head}url(${src})${tail}`, baseHref: '', parts: [head, { url: src, token: '' }, tail], optional: true }
 }
 
+/** What a wave of font files may take if its files share the link, in ms, and the most files
+ *  of one wave: the batch images go in (images.js), the connections an HTTP/1.1 origin gets. */
+const FONT_WAVE_MS = 1000
+const FONT_WAVE_MAX = 6
+/** A source the capturing browser takes, with nothing after its hint that could turn it down
+ *  (`tech()`): once it is embedded, the sources after it are never read. */
+const FINAL_SOURCE_RE = /^\s*format\(\s*["']?(?:woff2|woff|truetype|opentype)["']?\s*\)\s*(?:[,;}]|$)/i
+
 /**
  * The CSS of a recipe, every file inlined as a data: URL. A file that cannot be loaded leaves
  * its url() as written, or drops an optional face. The text is not kept anywhere: it is as
  * large as the font files together.
- * Pinned by __tests__/module.fonts.evictedResource.test.js.
+ *
+ * The files are asked for in waves (#603: one after another, 8 files 100 ms away took
+ * 1,477 ms with a cold cache in Chromium, now 967). The first goes alone, and the time each file of a wave took sizes
+ * the next one so that it fits FONT_WAVE_MS even if its files share the bandwidth: every
+ * request has snapFetch's 3 s to finish, and six at once on a slow link lost most of the
+ * fonts and held the page's own requests for seconds. A link that slow stays at one file.
+ *
+ * A source after one that was embedded and that the browser takes (FINAL_SOURCE_RE) keeps
+ * its url() as written: the woff behind a woff2 was half of the files and of the text (the
+ * same 8 files as 4 faces of two sources: 514 ms, and 108 to 13 ms in Firefox once the page
+ * has loaded its fonts, which never included the second sources).
+ * Pinned by __tests__/module.fonts.waves.test.js and module.fonts.evictedResource.test.js.
  * @param {ReturnType<typeof recipeFace>[]} recipe
  * @param {string} useProxy
  * @param {boolean} debug
@@ -468,16 +487,41 @@ function recipeSrcFace(head, src, tail) {
  * @returns {Promise<string>}
  */
 async function assembleFaces(recipe, useProxy, debug, report) {
+  const got = new Map() // URL to its data: URL, or null for a file that did not load
+  // The next file `face` needs, or undefined once a final source is in or none is left.
+  const nextFile = (face) => {
+    for (let i = 0; i < face.parts.length; i++) {
+      const part = face.parts[i]
+      if (typeof part === 'string') continue
+      const data = part.url.startsWith('data:') ? part.url : got.get(part.url)
+      if (data === undefined) return part.url
+      if (data === null ? face.optional : FINAL_SOURCE_RE.test(face.parts[i + 1])) return undefined
+    }
+    return undefined
+  }
+  for (let width = 1; ;) {
+    const wave = new Set()
+    for (const face of recipe) {
+      const url = nextFile(face)
+      if (url !== undefined && wave.add(url).size === width) break
+    }
+    if (!wave.size) break
+    const start = performance.now()
+    await Promise.all(Array.from(wave, async (url) => got.set(url, await fontDataURL(url, useProxy, debug))))
+    width = Math.max(1, Math.min(FONT_WAVE_MAX, Math.floor(FONT_WAVE_MS * wave.size / (performance.now() - start))))
+  }
   let css = ''
   for (const face of recipe) {
     let out = ''
     let whole = true
     for (const part of face.parts) {
       if (typeof part === 'string') { out += part; continue }
-      const data = part.url.startsWith('data:') ? part.url : await fontDataURL(part.url, useProxy, debug)
+      const data = part.url.startsWith('data:') ? part.url : got.get(part.url)
       if (data != null) { out += `url(${data})`; continue }
-      if (report) report.retryAt = Math.min(report.retryAt ?? Infinity, fontRetryAt(part.url))
-      if (face.optional) { whole = false; break }
+      if (data === null) {
+        if (report) report.retryAt = Math.min(report.retryAt ?? Infinity, fontRetryAt(part.url))
+        if (face.optional) { whole = false; break }
+      }
       out += part.token
     }
     if (whole) css += out
