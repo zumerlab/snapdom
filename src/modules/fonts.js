@@ -389,12 +389,19 @@ const missDelay = (n) => (n < 2 ? 0 : Math.min(FETCH_ERROR_TTL * 2 ** (n - 1), 6
  * Every capture comes through here for every file it embeds, so a file that keeps failing
  * backs off (missDelay) and one that loads again is embedded again.
  * Pinned by __tests__/module.fonts.failedFile.test.js.
+ *
+ * `turn` is how the file is asked for inside a wave of assembleFaces. 'shared': together with
+ * others, where running out of time says nothing about the file, so that answer is undefined
+ * and counts as no attempt. 'again': alone, after that. snapFetch holds the timeout of the
+ * shared request in its error memo, and its key includes errorTTL: asking with 0 is a new
+ * request, and the memo keeps answering every other caller as before.
  * @param {string} src
  * @param {string} useProxy
  * @param {boolean} debug
- * @returns {Promise<string|null>}
+ * @param {''|'shared'|'again'} [turn]
+ * @returns {Promise<string|null|undefined>}
  */
-async function fontDataURL(src, useProxy, debug) {
+async function fontDataURL(src, useProxy, debug, turn = '') {
   const store = cache.resource
   if (store?.has(src)) return store.get(src)
   const missKey = MISS_PREFIX + src
@@ -403,12 +410,13 @@ async function fontDataURL(src, useProxy, debug) {
   // An answer from snapFetch's own error memo is not a new attempt.
   let attempted = true
   try {
-    const r = await snapFetch(src, { as: 'dataURL', useProxy })
+    const r = await snapFetch(src, turn === 'again' ? { as: 'dataURL', useProxy, errorTTL: 0 } : { as: 'dataURL', useProxy })
     if (r.ok && typeof r.data === 'string') {
       if (miss) store.delete(missKey)
       store?.set(src, r.data)
       return r.data
     }
+    if (turn === 'shared' && r.reason === 'timeout' && !r.fromCache) return undefined
     attempted = !r.fromCache
   } catch {
     debugWarn({ debug }, 'Couldn\'t load font file:', src)
@@ -470,10 +478,18 @@ const FINAL_SOURCE_RE = /^\s*format\(\s*["']?(?:woff2|woff|truetype|opentype)["'
  * large as the font files together.
  *
  * The files are asked for in waves (#603: one after another, 8 files 100 ms away took
- * 1,477 ms with a cold cache in Chromium, now 967). The first goes alone, and the time each file of a wave took sizes
+ * 1,477 ms with a cold cache in Chromium, and 967 in waves of 1, 6 and 1, before the step
+ * below was limited). The first goes alone, and the time each file of a wave took sizes
  * the next one so that it fits FONT_WAVE_MS even if its files share the bandwidth: every
  * request has snapFetch's 3 s to finish, and six at once on a slow link lost most of the
  * fonts and held the page's own requests for seconds. A link that slow stays at one file.
+ *
+ * That time is one sample and says nothing about the size of the next files, so a wave is
+ * at most twice as wide as the one before (1, 2, 4, 6), and a file that ran out of time
+ * while sharing the link is asked for again by itself, like every file after it. Without
+ * both, a 24 kB file that came in 200 ms sent five files of about 1 MB together on a
+ * 1 MB/s link: all were aborted at 3 s and the capture kept 1 or 2 fonts of 6, where one
+ * file at a time kept the 6 (#603, the second report).
  *
  * A source after one that was embedded and that the browser takes (FINAL_SOURCE_RE) keeps
  * its url() as written: the woff behind a woff2 was half of the files and of the text (the
@@ -499,6 +515,7 @@ async function assembleFaces(recipe, useProxy, debug, report) {
     }
     return undefined
   }
+  const again = new Set() // files that ran out of time in a shared wave: not in `got` yet
   for (let width = 1; ;) {
     const wave = new Set()
     for (const face of recipe) {
@@ -507,8 +524,13 @@ async function assembleFaces(recipe, useProxy, debug, report) {
     }
     if (!wave.size) break
     const start = performance.now()
-    await Promise.all(Array.from(wave, async (url) => got.set(url, await fontDataURL(url, useProxy, debug))))
-    width = Math.max(1, Math.min(FONT_WAVE_MAX, Math.floor(FONT_WAVE_MS * wave.size / (performance.now() - start))))
+    const turn = wave.size > 1 ? 'shared' : ''
+    await Promise.all(Array.from(wave, async (url) => {
+      const data = await fontDataURL(url, useProxy, debug, turn || (again.has(url) ? 'again' : ''))
+      if (data === undefined) again.add(url)
+      else got.set(url, data)
+    }))
+    width = again.size ? 1 : Math.max(1, Math.min(FONT_WAVE_MAX, wave.size * 2, Math.floor(FONT_WAVE_MS * wave.size / (performance.now() - start))))
   }
   let css = ''
   for (const face of recipe) {

@@ -1,5 +1,6 @@
 // #603: font files were asked for one after another. They now go in waves sized by how long
-// the files before took, and a source behind an embedded one is not read at all.
+// the files before took, at most twice as wide each time; files that run out of time together
+// are asked for again alone; and a source behind an embedded one is not read at all.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { embedCustomFonts, FONT_KEY_SEP } from '../src/modules/fonts.js'
 import { cache } from '../src/core/cache.js'
@@ -48,15 +49,58 @@ afterEach(() => { style?.remove(); style = null })
 describe('font files are fetched in waves (#603)', () => {
   const eight = Array.from({ length: 8 }, (_, i) => [`Wave${i}`, `url(${CDN}w${i}.woff2) format("woff2")`])
 
-  it('asks for the first alone, then for the rest together, six at most', async () => {
+  // Calls that were in flight together, as lists of file names, in the order they started.
+  const waves = () => {
+    const out = []
+    for (const call of calls) {
+      const last = out.at(-1)
+      if (last && call[1] < last.end) last.files.push(call[0].slice(CDN.length))
+      else out.push({ end: call[2], files: [call[0].slice(CDN.length)] })
+    }
+    return out.map((w) => w.files)
+  }
+
+  it('asks for the first alone, then for twice as many each time, six at most', async () => {
     link(20)
-    const css = await embed(eight)
-    expect(calls.length).toBe(8)
-    for (let i = 0; i < 8; i++) expect(css).toContain(data(`${CDN}w${i}.woff2`))
-    expect(calls[1][1]).toBeGreaterThanOrEqual(calls[0][2])
+    const many = Array.from({ length: 14 }, (_, i) => [`Wave${i}`, `url(${CDN}w${i}.woff2) format("woff2")`])
+    const css = await embed(many)
+    expect(calls.length).toBe(14)
+    for (let i = 0; i < 14; i++) expect(css).toContain(data(`${CDN}w${i}.woff2`))
+    expect(waves().map((w) => w.length)).toEqual([1, 2, 4, 6, 1])
     expect(peak).toBe(6)
-    // The six of the second wave start before any of them ends.
-    expect(Math.max(...calls.slice(1, 7).map((c) => c[1]))).toBeLessThan(Math.min(...calls.slice(1, 7).map((c) => c[2])))
+  })
+
+  // The second report of #603: a small file that comes fast, then large ones. On a link they
+  // have to share, each runs out of snapFetch's time; one at a time, each arrives.
+  it('asks again, one at a time, for the files that ran out of time together', async () => {
+    snapFetch.mockImplementation(async (url, options) => {
+      const call = [url, performance.now(), 0, options]
+      calls.push(call)
+      let shared = ++active > 1
+      peak = Math.max(peak, active)
+      const others = calls.length
+      await new Promise((r) => setTimeout(r, 20))
+      shared ||= calls.length > others
+      active--
+      call[2] = performance.now()
+      return shared ? { ok: false, data: null, reason: 'timeout', fromCache: false } : { ok: true, data: data(url) }
+    })
+    const css = await embed(eight.slice(0, 5))
+    for (let i = 0; i < 5; i++) expect(css).toContain(data(`${CDN}w${i}.woff2`))
+    // One, then two that fail together, then those two and the rest by themselves.
+    expect(waves()).toEqual([['w0.woff2'], ['w1.woff2', 'w2.woff2'], ['w1.woff2'], ['w2.woff2'], ['w3.woff2'], ['w4.woff2']])
+    // The second request for a file must not be answered from snapFetch's error memo.
+    expect(calls.map((c) => c[3].errorTTL)).toEqual([undefined, undefined, undefined, 0, 0, undefined, undefined])
+    // Running out of time together is not a failure of the file: no backoff was started.
+    expect([...cache.resource.keys()].filter((k) => k.startsWith('fonts-miss::'))).toEqual([])
+  })
+
+  it('keeps the answer of a file that fails for another reason in a shared wave', async () => {
+    link(20, [`${CDN}w1.woff2`])
+    const css = await embed(eight.slice(0, 4))
+    expect(calls.filter((c) => c[0] === `${CDN}w1.woff2`).length).toBe(1)
+    expect(waves().map((w) => w.length)).toEqual([1, 2, 1])
+    expect(css).toContain(data(`${CDN}w3.woff2`))
   })
 
   it('stays at one file while each takes most of a second', async () => {
