@@ -330,22 +330,31 @@ export async function prepareClone(element, options = {}, session = createCaptur
   // (the sticky placeholder inherits the twin's class) and BEFORE the scroll wrapper below,
   // whose +scrollY on fixed/absolute boxes cancels its translate for them. A <body> root never
   // scrolls itself, the window does: without this its fixed bar painted at the page top.
-  const view = element.ownerDocument.defaultView
-  const pageScrolled = element === element.ownerDocument.body && view && (view.scrollX || view.scrollY)
-  if ((sessionCache.clip || element.scrollTop || element.scrollLeft || pageScrolled) && clone?.nodeType === 1) {
-    try {
-      const edge = sessionCache.clip && clipWindow ? { x: clipWindow.x, y: clipWindow.y } : { x: 0, y: 0 }
-      freezeViewportPositioned(element, clone, sessionCache.nodeMap, sessionCache.styleCache, edge)
-    } catch (e) {
-      debugWarn(sessionCache, 'Couldn\'t keep fixed-position elements in place.', e)
-    }
-  }
-
+  // The boxes that get a scroll wrapper below, read first: when the capture needs no other
+  // re-anchoring, one scrolled box under the root still does, for the sticky boxes inside it
+  // (#606: the frozen header row and first column of a table scrolled in its own box were
+  // missing from a capture without a clip).
+  const scrolledPairs = []
   for (const [cloneNode, originalNode] of sessionCache.nodeMap.entries()) {
     // The document's scrolling element as the root is the whole page: its scroll is the
     // viewport's, which a clip rect already encodes and a full capture does not show (the top
     // of the page went missing and the bottom came out blank). Other roots need their wrapper.
     if (originalNode === element && element === element.ownerDocument.scrollingElement) continue
+    if (originalNode.scrollLeft || originalNode.scrollTop) scrolledPairs.push([cloneNode, originalNode])
+  }
+  const view = element.ownerDocument.defaultView
+  const pageScrolled = element === element.ownerDocument.body && view && (view.scrollX || view.scrollY)
+  const reanchor = sessionCache.clip || element.scrollTop || element.scrollLeft || pageScrolled
+  if ((reanchor || scrolledPairs.length) && clone?.nodeType === 1) {
+    try {
+      const edge = sessionCache.clip && clipWindow ? { x: clipWindow.x, y: clipWindow.y } : { x: 0, y: 0 }
+      freezeViewportPositioned(element, clone, sessionCache.nodeMap, sessionCache.styleCache, edge, !reanchor)
+    } catch (e) {
+      debugWarn(sessionCache, 'Couldn\'t keep fixed-position elements in place.', e)
+    }
+  }
+
+  for (const [cloneNode, originalNode] of scrolledPairs) {
     wrapScrolledClone(cloneNode, originalNode, sessionCache.nodeMap, sessionCache.styleCache)
   }
   // #505: html/body overflow can apply to the viewport, not their own (possibly

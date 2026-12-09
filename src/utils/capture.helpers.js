@@ -206,13 +206,26 @@ export function composeResidual2D(baseTransform, ind) {
  * wrappers, overflow clips and containing blocks (every node carries its full snapshot, so
  * inheritance holds). Shadow clones need [data-sd] descendant selectors and freeze in place.
  * Pinned by __tests__/module.changeCSS.test.js.
+ *
+ * What clipped a box on the page still clips it at the root (#606): a sticky cell of a table
+ * scrolled inside its own box was drawn over the page around the box. A hoisted box that the
+ * boxes holding it cut (clipAreaOf) goes inside a wrapper of that area with overflow: hidden,
+ * and one they hide entirely is left out. A box nothing clips, such as a fixed header, is
+ * hoisted as before. A table cell made absolute is a block, whose content starts at its top:
+ * align-content gives it back the place vertical-align gave it.
+ * Pinned by __tests__/core.clip.stickyInScroller.test.js.
+ *
+ * `scrolledOnly` is the pass for a capture that needs no other re-anchoring (no clip, a root
+ * that is not scrolled): it takes only the sticky boxes inside a scrolled box, which the
+ * scroll wrapper would otherwise carry away with the rest of the content.
  * @param {Element} root - original capture root
  * @param {Element} cloneRoot
  * @param {Map<Node, Node>} nodeMap - clone to original
  * @param {WeakMap<Element, CSSStyleDeclaration>} styleCache
  * @param {{x:number, y:number}} [edge] - window origin in root coords (clip window or 0,0)
+ * @param {boolean} [scrolledOnly]
  */
-export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, edge) {
+export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, edge, scrolledOnly = false) {
   const rootZoom = usedZoom(root)
   const rootR = windowRect(root, rootZoom)
   if (isHTMLEl(cloneRoot) && getStyle(root).position === 'static') {
@@ -239,6 +252,10 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     const zoom = usedZoom(orig)
     const r = windowRect(orig, zoom)
     if (!(r.width > 0 && r.height > 0)) continue
+    const inShadow = orig.getRootNode && isShadowRoot(orig.getRootNode())
+    // A shadow clone stays where it is, under the boxes that clip it.
+    const area = inShadow ? null : clipAreaOf(orig, pos, root, styleCache)
+    if (scrolledOnly && (pos === 'fixed' || !area?.scrolled)) continue
     viewportFrozenClones.add(cloneEl)
     // Freeze the EXACT fractional box: offsetWidth rounds, and a fit-content box 0.x px
     // narrower than its content re-wraps its text. Integer layout metrics only when the
@@ -253,7 +270,6 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
       w = /** @type {HTMLElement} */ (orig).offsetWidth || r.width
       h = /** @type {HTMLElement} */ (orig).offsetHeight || r.height
     }
-    const inShadow = orig.getRootNode && isShadowRoot(orig.getRootNode())
     let base = root
     if (inShadow) base = findCBAncestor(orig, root) || root
     const baseUsed = base === root ? rootZoom : usedZoom(base)
@@ -290,6 +306,12 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
       ph.style.boxSizing = 'border-box'
       cloneEl.parentElement?.insertBefore(ph, cloneEl)
     }
+    // Nothing of it shows on the page: the rows of a table scrolled out of its box.
+    if (area && (r.left + r.width <= area.left + 0.5 || r.left >= area.right - 0.5 ||
+        r.top + r.height <= area.top + 0.5 || r.top >= area.bottom - 0.5)) {
+      cloneEl.remove()
+      continue
+    }
     // System fonts and emoji cannot be embedded and drift ~1-2px in the SVG image, so a box
     // frozen at its exact width re-wraps; 2px of slack absorbs it. Only where text can wrap:
     // the slack is painted with the box, and a fixed 80px swatch came out 82px wide on all
@@ -317,12 +339,101 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     cloneEl.style.height = `${boxH}px`
     // offset* are border-box; content-box elements with padding/border would inflate
     cloneEl.style.boxSizing = 'border-box'
+    if (cs.display === 'table-cell') {
+      const align = cs.verticalAlign === 'middle' ? 'center' : cs.verticalAlign === 'bottom' ? 'end' : ''
+      if (align) cloneEl.style.alignContent = align
+    }
     if (!inShadow) {
       if (hoistZoom !== (parseFloat(cs.zoom) || 1)) cloneEl.style.zoom = String(hoistZoom)
-      hoisted.push(cloneEl)
+      // The area in the root's pixels, where the wrapper is laid out, if it cuts the box.
+      let cut = null
+      if (area && (r.left < area.left - 0.5 || r.left + r.width > area.right + 0.5 ||
+          r.top < area.top - 0.5 || r.top + r.height > area.bottom + 0.5)) {
+        cut = {
+          left: (area.left - rootR.left) / rootZoom - (root.clientLeft || 0),
+          top: (area.top - rootR.top) / rootZoom - (root.clientTop || 0),
+          width: (area.right - area.left) / rootZoom,
+          height: (area.bottom - area.top) / rootZoom,
+        }
+        // The same Chromium raster bug as above, for a wrapper exactly on the window edge.
+        if (edge) {
+          if (Math.abs(cut.top - edge.y) < 0.5) { cut.top -= 1; cut.height += 1 }
+          if (Math.abs(cut.left - edge.x) < 0.5) { cut.left -= 1; cut.width += 1 }
+        }
+        cloneEl.style.left = `${left - cut.left / hoistZoom}px`
+        cloneEl.style.top = `${top - cut.top / hoistZoom}px`
+      }
+      hoisted.push([cloneEl, cut])
     }
   }
-  for (const el of hoisted) cloneRoot.appendChild(el)
+  // Boxes in a row that the same area cuts share one wrapper. It has no z-index, so it makes
+  // no stacking context and each box keeps its place among the others.
+  let wrapper = null, wrapperKey = ''
+  for (const [el, cut] of hoisted) {
+    if (!cut) { wrapper = null; cloneRoot.appendChild(el); continue }
+    const key = `${cut.left},${cut.top},${cut.width},${cut.height}`
+    if (!wrapper || key !== wrapperKey) {
+      wrapper = cloneRoot.ownerDocument.createElement('div')
+      wrapperKey = key
+      // baseCSS styles every div: `all` clears that (see the scroll wrapper, core/prepare.js).
+      wrapper.style.all = 'unset'
+      wrapper.style.position = 'absolute'
+      wrapper.style.left = `${cut.left}px`
+      wrapper.style.top = `${cut.top}px`
+      wrapper.style.width = `${cut.width}px`
+      wrapper.style.height = `${cut.height}px`
+      wrapper.style.overflow = 'hidden'
+      cloneRoot.appendChild(wrapper)
+    }
+    wrapper.appendChild(el)
+  }
+}
+
+/**
+ * Where the boxes that hold `orig` let it show, in window pixels: the padding boxes of those
+ * that clip, intersected, from the box out to the capture root (which the capture's own
+ * edges stand for). Null when nothing clips it. An out-of-flow box is clipped only from its
+ * containing block out, so a fixed box with none below the root is clipped by nothing.
+ * `scrolled`: one of those boxes is scrolled.
+ * @param {Element} orig
+ * @param {string} pos - computed position of `orig`
+ * @param {Element} root
+ * @param {WeakMap<Element, CSSStyleDeclaration>} styleCache
+ * @returns {{left:number, top:number, right:number, bottom:number, scrolled:boolean}|null}
+ */
+function clipAreaOf(orig, pos, root, styleCache) {
+  let area = null
+  for (let n = orig, p = pos; ;) {
+    let a = composedParent(n)
+    let acs = null
+    for (; a && a !== root && a.nodeType === 1; a = composedParent(a)) {
+      acs = styleCache.get(a) || getStyle(a)
+      if (p !== 'fixed' && p !== 'absolute') break
+      if ((p === 'absolute' && acs.position !== 'static') || containsFixed(acs)) break
+    }
+    if (!a || a === root || a.nodeType !== 1) break
+    const paint = /paint|strict|content/.test(acs.contain || '')
+    const clipsX = paint || (acs.overflowX && acs.overflowX !== 'visible')
+    const clipsY = paint || (acs.overflowY && acs.overflowY !== 'visible')
+    if ((clipsX || clipsY) && a.clientWidth > 0 && a.clientHeight > 0) {
+      const zoom = usedZoom(a)
+      const r = windowRect(a, zoom)
+      const left = r.left + a.clientLeft * zoom, top = r.top + a.clientTop * zoom
+      area ||= { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity, scrolled: false }
+      if (clipsX) {
+        area.left = Math.max(area.left, left)
+        area.right = Math.min(area.right, left + a.clientWidth * zoom)
+      }
+      if (clipsY) {
+        area.top = Math.max(area.top, top)
+        area.bottom = Math.min(area.bottom, top + a.clientHeight * zoom)
+      }
+      if (a.scrollTop || a.scrollLeft) area.scrolled = true
+    }
+    n = a
+    p = acs.position
+  }
+  return area
 }
 
 /**
