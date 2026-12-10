@@ -87,6 +87,26 @@ describe('isSafari', () => {
     setUA('Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 baiduboxapp/13.0')
     expect(isSafari()).toBe(true)
   })
+
+  it('treats a macOS WKWebView (no Safari token, e.g. Tauri) as Safari', () => {
+    setUA('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)')
+    expect(isSafari()).toBe(true)
+  })
+
+  it('returns false for Edge', () => {
+    setUA('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 Edg/120.0')
+    expect(isSafari()).toBe(false)
+  })
+
+  it('returns false for Electron', () => {
+    setUA('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) app/1.0 Chrome/120.0 Electron/28.0 Safari/537.36')
+    expect(isSafari()).toBe(false)
+  })
+
+  it('returns false for an Android WebView without a Chrome token', () => {
+    setUA('Mozilla/5.0 (Linux; U; Android 4.0.3) AppleWebKit/534.30 (KHTML, like Gecko) Version/4.0 Mobile Safari/534.30')
+    expect(isSafari()).toBe(false)
+  })
 })
 
 describe('isFirefox', () => {

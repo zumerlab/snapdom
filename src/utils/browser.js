@@ -179,7 +179,11 @@ export function isSafari() {
   const isIOSWebKit =
     /ipad|iphone|ipod/.test(uaLower) && isWebKit
 
-  return (safari = isSafariUA || isUIWebView || isWeChatUA || isBaiduUA || isIOSWebKit)
+  // WebKit shells on macOS (WKWebView in Tauri and native apps) send no Safari token
+  const isDesktopWebKitShell =
+    isWebKit && !/(chrome|chromium|crios|edg|android)/i.test(ua)
+
+  return (safari = isSafariUA || isUIWebView || isWeChatUA || isBaiduUA || isIOSWebKit || isDesktopWebKitShell)
 }
 
 /**
