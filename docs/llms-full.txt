@@ -1,6 +1,6 @@
 # SnapDOM: v3 reference
 
-Last updated: 2026-11-12.
+Last updated: 2026-12-10.
 
 SnapDOM (`@zumer/snapdom`) is a high-performance DOM engine that captures a rendered element in the browser and exports it as PNG, SVG or canvas. Plugins turn the same capture into PDF, HTML, editable vector, GIF, video or context for agents. Zero runtime dependencies; about one release a week.
 
@@ -63,6 +63,14 @@ The core registry subpath uses the same runtime as the package root:
 ```js
 import { registerPlugins, clearPlugins, getGlobalPlugins } from '@zumer/snapdom/plugins';
 ```
+
+## Stability and size
+
+SnapDOM is on v3. The public API has stayed almost the same since v2: `snapdom(element, options)` and the `to*` exporters work as they did, and the few differences are listed under "Migrating from v2.x.x".
+
+Releases are frequent, about one a week. They make captures faster and closer to what the browser painted, and most of them are fixes for cases users reported. They do not rename or remove API within a major version, so updating inside 3.x is safe.
+
+The bundle is larger than other DOM capture libraries for those same two reasons. Fidelity is code: web fonts, pseudo-elements, Shadow DOM, and the Firefox and Safari differences each have their own handling. Speed is code too: style caching, capture reuse and differential recapture. When bundle size matters, load SnapDOM at capture time with `const { snapdom } = await import('@zumer/snapdom')`, and it stays out of the initial page load.
 
 ## Choose the output for the task
 
