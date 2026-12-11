@@ -35,7 +35,7 @@ SnapDOM is on v3. The public API has stayed almost the same since v2: `snapdom(e
 
 Releases are frequent, about one a week. They make captures faster and closer to what the browser painted, and most of them are fixes for cases users reported. They do not rename or remove API within a major version, so updating inside 3.x is safe.
 
-The bundle is larger than other DOM capture libraries for those same two reasons. Fidelity is code: web fonts, pseudo-elements, Shadow DOM, and the Firefox and Safari differences each have their own handling. Speed is code too: style caching, capture reuse and differential recapture. When bundle size matters, load SnapDOM at capture time with `const { snapdom } = await import('@zumer/snapdom')`, and it stays out of the initial page load.
+The bundle size comes from those same two things. Fidelity is code: web fonts, pseudo-elements, Shadow DOM, and the Firefox and Safari differences each have their own handling. Speed is code too: style caching, capture reuse and differential recapture. When bundle size matters, load SnapDOM at capture time with `const { snapdom } = await import('@zumer/snapdom')`, and it stays out of the initial page load.
 
 ## Documentation
 
