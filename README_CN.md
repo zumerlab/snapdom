@@ -17,6 +17,9 @@
   <a href="https://chromewebstore.google.com/detail/snapstudio/alhbgenkncnogdpfgjbldjgohhfodohm">
     <img alt="SnapStudio on the Chrome Web Store" src="https://img.shields.io/chrome-web-store/v/alhbgenkncnogdpfgjbldjgohhfodohm?style=flat-square&label=SnapStudio&logo=googlechrome&logoColor=white">
   </a>
+  <a href="https://addons.mozilla.org/firefox/addon/snapstudio/">
+    <img alt="SnapStudio on Firefox Add-ons" src="https://img.shields.io/amo/v/snapstudio?style=flat-square&label=SnapStudio&logo=firefoxbrowser&logoColor=white">
+  </a>
   <a href="https://www.npmjs.com/package/@zumer/snapdom">
     <img alt="NPM weekly downloads" src="https://img.shields.io/npm/dw/@zumer/snapdom?style=flat-square&label=Downloads">
   </a>
@@ -95,13 +98,15 @@ await result.download({ format: 'jpg', filename: 'card' });
 
 ## 浏览器扩展
 
-[SnapStudio](https://snapdom.dev/snapstudio/) 是 SnapDOM 官方的 Chrome 扩展，把 SnapDOM 及其插件放进浏览器侧边栏。无需编写代码，点击页面上的任意部分，即可保存为图片、PDF、可编辑 SVG、GIF 或视频，还能把当前捕获显示为可粘贴到项目中的 SnapDOM 代码。免费，所有内容都留在浏览器内。
+[SnapStudio](https://snapdom.dev/snapstudio/) 是 SnapDOM 官方的浏览器扩展，支持 Chrome 和 Firefox，把 SnapDOM 及其插件放进浏览器侧边栏。无需编写代码，点击页面上的任意部分，即可保存为图片、PDF、可编辑 SVG、GIF 或视频，还能把当前捕获显示为可粘贴到项目中的 SnapDOM 代码。免费，所有内容都留在浏览器内。
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/snapstudio/alhbgenkncnogdpfgjbldjgohhfodohm">
     <img src="https://raw.githubusercontent.com/zumerlab/snapdom/main/docs/assets/snapstudio/marquee.webp" alt="SnapStudio：捕获网页的任意部分。添加到 Chrome。" width="80%">
   </a>
 </p>
+
+<p align="center"><a href="https://chromewebstore.google.com/detail/snapstudio/alhbgenkncnogdpfgjbldjgohhfodohm">添加到 Chrome</a> · <a href="https://addons.mozilla.org/firefox/addon/snapstudio/">添加到 Firefox</a></p>
 
 ## 安装
 
