@@ -54,7 +54,7 @@
   },
   "peerDependencies": {
     "@zumer/snapdom": "^3.9.0",
-    "jpegxl": "^8.4.0"
+    "jpegxl": ">=8.4.0"
   },
   "peerDependenciesMeta": {
     "jpegxl": {
@@ -63,7 +63,7 @@
   },
   "devDependencies": {
     "@zumer/snapdom": "file:../..",
-    "jpegxl": "^8.4.0"
+    "jpegxl": ">=8.4.0"
   },
   "sideEffects": false
 }

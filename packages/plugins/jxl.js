@@ -1,7 +1,5 @@
 /**
- * JPEG XL exports with exact text and lossy photos. Captures are measured in afterClone;
- * exports encode the frozen canvas and preserve transparency unless a background is set.
- * Requires the optional jpegxl 8.4.0 peer. Pinned by __tests__/plugin.jxl.test.js.
+ * JPEG XL export: exact text, lossy photos. Needs the optional jpegxl peer (8.4.0 or later).
  * @module @zumer/snapdom-plugins/jxl
  */
 import { measure, pageRects } from 'jpegxl/page-rects';
@@ -13,8 +11,7 @@ import { measure, pageRects } from 'jpegxl/page-rects';
  */
 export function jxl(options = {}) {
   const { module = 'jpegxl/capture-complete', codec, effort: preset, webgpu } = options;
-  // Equal options give the same plugin, so SnapDOM's memo of an unchanged capture holds for an
-  // inline `jxl()` too.
+  // Equal options share one plugin, so SnapDOM's capture memo holds for an inline jxl().
   const id = JSON.stringify([module, preset, webgpu]);
   const made = codec ? byCodec.get(codec) ?? byCodec.set(codec, new Map()).get(codec) : plugins;
   if (!made.has(id)) made.set(id, create(module, codec, preset, webgpu));
@@ -27,28 +24,23 @@ const plugins = new Map(), byCodec = new WeakMap();
 
 function create(module, codec, preset, webgpu) {
   const exactOnly = module === 'jpegxl/capture';
-  // Edges are measured with the page, for any export effort from 4 (a scan of about 0.1 ms on
-  // SnapDOM's demo pages): measuring the page again at export could see it changed.
+  // Edges are measured at capture time: the page may change before export.
   const edges = module !== 'jpegxl/upload';
-  if (!MODULES.includes(module)) throw new Error(`The jxl plugin's module is ${MODULES.join(', ')} or left out.`);
-  if (webgpu !== undefined && module !== COMPLETE) throw new Error(`jxl({module: '${module}'}) runs on WebAssembly; remove webgpu.`);
   if (!codec && module !== COMPLETE) throw new Error(`jxl({module: '${module}'}) needs its codec: import * as codec from '${module}' and pass {codec}.`);
-  // Start loading now, so the first export does not wait on the network.
+  // Preload the encoder.
   if (!codec) door().catch(() => {});
   return {
     name: 'jxl',
-    // The measurement reads the live DOM and nothing else, so SnapDOM can keep memoizing
-    // unchanged captures.
+    // Reads only the live DOM, so captures stay memoizable.
     pure: true,
 
-    // Exact capture needs no rectangles. Otherwise text and photos are measured on the page
-    // as it was captured; the export maps them onto the drawn canvas.
+    // Exact capture needs no rectangles.
     ...(exactOnly ? {} : {
       afterClone(context) {
         const element = context.element;
-        // Only what SnapDOM cloned is drawn: exclude, filter and unslotted children add nothing.
+        // Only cloned nodes are drawn.
         const keep = context.nodeMap ? new Set(context.nodeMap.values()) : undefined;
-        // The measurement serves this plugin's exports only: one that fails rejects a JPEG XL export, never another.
+        // A failed measurement fails JPEG XL exports only.
         try {
           context[SNAPSHOT] = element ? { ...measure(element, { edges, keep }), frame: frameOf(element, context.outerTransforms !== false) } : null;
         } catch (error) {
@@ -59,8 +51,7 @@ function create(module, codec, preset, webgpu) {
 
     defineExports: ({ exports }) => {
       const encodedOnce = async (context, options, callbacks) => {
-        // The export's own options first: a beforeExport plugin may have changed them, and a
-        // direct call has nothing else.
+        // Per-export options first: a beforeExport plugin may change them.
         const asked = context.export?.requestedOptions ?? {}, pick = k => options[k] !== undefined ? options[k] : asked[k];
         const effort = pick('effort') ?? preset, signal = pick('signal'), onProgress = pick('onProgress'), onEncoded = pick('onEncoded');
         const observe = async (callback, value) => {
@@ -70,7 +61,7 @@ function create(module, codec, preset, webgpu) {
         signal?.throwIfAborted();
         if (context[SNAPSHOT]?.error) throw context[SNAPSHOT].error;
         const encoder = codec ?? await abortable(door(), signal);
-        // Upload carries two coders: the capture one is warmed; every other module prepares its own.
+        // Upload has two coders: warm the capture one.
         (module === 'jpegxl/upload' ? encoder.prepare('capture') : encoder.prepare()).catch(() => {});
         const drawOptions = { ...options }, suppliedCanvas = drawOptions.canvas;
         let canvas;
@@ -84,24 +75,19 @@ function create(module, codec, preset, webgpu) {
           }), signal);
           signal?.throwIfAborted();
 
-          // A quality outside 0 to 1 is ignored for the default, as toWebp's canvas.toBlob ignores it.
+          // Out-of-range quality falls back to the default, like canvas.toBlob.
           const quality = Number.isFinite(options.quality) && options.quality >= 0 && options.quality <= 1 ? options.quality : 0.92;
           const photo = { quality: Math.max(1, quality * 100) };
-          // The canvas shows the capture's viewBox: the measurement moves into it the way SnapDOM
-          // drew the root (its outer shadow, transform and clip window), or, where it cannot, the
-          // whole capture stays exact.
-          const both = o => Number.isFinite(o.width) && Number.isFinite(o.height);
+          // Map the measurement into the drawn viewBox, or keep the capture exact.
+          const both = o => Number.isFinite(o?.width) && o.width > 0 && Number.isFinite(o?.height) && o.height > 0;
           const fitted = both(context) && !safari(), exported = both(options) && firefox() && options;
           const shot = inView(context[SNAPSHOT], context.meta, fitted, exported, options.crop);
-          // WebKit draws a clip window's positioned boxes as if the window began at the element's corner
-          // (SnapDOM 3.7.2): in Safari the text stays exact in both places.
+          // WebKit offsets positioned boxes in a clip window: keep text exact in both places.
           const unclipped = shot && safari() && context.meta?.clip ? inView(context[SNAPSHOT], { ...context.meta, clip: null }, fitted, exported, options.crop) : null;
           const area = {};
 
-          // Below 1:1, text boxes map through the drawn scale (outward to whole pixels) so glyphs
-          // stay exact, and photos still take the quality. With no photos left the page stays exact;
-          // with photos, the smaller of that file and the whole page exact wins, so a scaled export
-          // is never larger.
+          // Below 1:1, text boxes round outward to stay exact. With photos, the smaller of this and an
+          // all-exact file wins.
           const naturalW = shot?.box.width, naturalH = shot?.box.height;
           const below = !!(shot && naturalW && naturalH &&
             (canvas.width < Math.floor(naturalW) || canvas.height < Math.floor(naturalH)));
@@ -109,18 +95,16 @@ function create(module, codec, preset, webgpu) {
           let rects = quality < 1 && !exactOnly && measured.length
             ? { exactRects: measured.flatMap(r => r.exactRects), photoRects: measured.flatMap(r => r.photoRects),
               ...(measured.every(r => r.textComplete === true) && { textComplete: true }) } : null;
-          // A page SnapDOM had to shrink to its canvas limit is drawn with its text moved from where
-          // the page has it, so the rectangles cannot follow: it stays exact.
+          // At the canvas size limit the text moves, so the page stays exact.
           if (below && (!rects?.photoRects?.length || atLimit(canvas))) rects = null;
-          // Text over a photograph: one more draw, the capture with its text alone (textMask), gives the encoder the
-          // page without its text, so the photograph under the letters takes the quality and the letters stay exact.
+          // Text over a photo: give the encoder the photo without its text.
           if (rects && !below) {
             const under = await abortable(withoutText(context, options, canvas, rects), signal).catch(error => { if (signal?.aborted) throw error; return null; });
             if (under) rects = { ...rects, withoutText: under };
           }
 
           const base = { ...(effort !== undefined && { effort }), ...(webgpu !== undefined && { webgpu }), ...(signal && { signal }) };
-          // The encoder's progress up to 1; the export's 1 comes after its record (the record, the abort check, then 1).
+          // Progress below 1 only: 1 comes after onEncoded.
           const rising = onProgress && (f => { if (f < 1) return observe(onProgress, f); });
           const file = below && rects
             ? await smaller(encoder, canvas, base, [{ fidelity: photo, ...rects }, { fidelity: 'exact' }], { signal, onProgress: rising })
@@ -128,10 +112,9 @@ function create(module, codec, preset, webgpu) {
               ...(rects ? { fidelity: photo, ...rects } : { fidelity: 'exact' }),
               ...base, ...(rising && { onProgress: rising }),
             });
-          // An encoder that finished after the abort still loses to it.
+          // Abort wins over a late result.
           signal?.throwIfAborted();
           bytesOf(file);
-          // The capture's record, read from its result: exact, and whether unboxed text was looked for.
           const record = { exact: file.kept === 'pixels', ...(file.textMarks && { textMarks: file.textMarks }) }, { exact } = record;
           if (onEncoded != null) await observe(onEncoded, record);
           signal?.throwIfAborted();
@@ -143,8 +126,7 @@ function create(module, codec, preset, webgpu) {
           throw error;
         }
       };
-      // A canvas the browser handed over blank (WebKit under load: a white canvas where the page has photographs) is
-      // refused by the capture with JXL_PLATFORM; SnapDOM draws it once more. A canvas the caller supplied is not redrawn.
+      // WebKit under load can hand over a blank canvas: redraw once, unless the caller supplied it.
       const encoded = async (context, options) => {
         const callbacks = {failed: false};
         try { return await encodedOnce(context, options, callbacks); } catch (error) {
@@ -159,8 +141,7 @@ function create(module, codec, preset, webgpu) {
         if (own) free(canvas);
         return blob;
       };
-      // `type` is SnapDOM's older name for `format`, which it keeps for its own formats only. A format
-      // chosen for this export (the call, a beforeExport plugin) wins; the capture's own does not.
+      // `type` is SnapDOM's legacy alias for `format`. The export's format wins over the capture's.
       const isJxl = (context, options) => {
         if (String(options.format).toLowerCase() === 'jxl') return true;
         const asked = context.export?.requestedOptions ?? options;
@@ -190,26 +171,22 @@ function create(module, codec, preset, webgpu) {
 }
 
 const SNAPSHOT = Symbol('jxl measurement');
-// SnapDOM's raster limits: 32767 pixels a side (16384 in Safari) and 16384 * 16384 in all.
+// SnapDOM's raster limits.
 const atLimit = ({ width, height }) => [16384, 32767].includes(Math.max(width, height)) || width * height > 0.99 * 16384 * 16384;
 const MAX_PIXELS = 16384 * 16384;
 let decoder = null, complete = null;
 
-// The default module, the one encoder import here (in a browser it runs in its own worker), so a bundler ships no
-// other module; capture and upload arrive only as the `codec` the app imports.
+// The only static encoder import, so bundlers ship one module. Others come in as `codec`.
 const COMPLETE = 'jpegxl/capture-complete';
-const MODULES = [COMPLETE, 'jpegxl/capture', 'jpegxl/upload'];
 const door = () => complete ??= import('jpegxl/capture-complete').catch(error => { complete = null; throw needs(error); });
 const needs = error => new Error('The jxl plugin needs jpegxl 8.4.0 or later: npm install jpegxl', { cause: error });
 
-// How the page shows the capture root: the viewport point of its layout corner, the scale of the
-// ancestors and the root's own transform. null where an ancestor rotates or skews it, or a
-// transform cannot be read: the export then keeps the whole capture exact.
+// Maps page points onto the drawn root. null if an ancestor rotates or skews it (the capture stays exact).
 function frameOf(element, keepsRotation) {
   try {
     const box = element.getBoundingClientRect(), style = getComputedStyle(element);
     const width = element.offsetWidth ?? box.width, height = element.offsetHeight ?? box.height;
-    // No transform on the root or above it, and its layout size is its box: the page's own pixels.
+    // Untransformed: page pixels as they are.
     let flat = none(style.transform) && none(style.rotate) && none(style.scale);
     for (let up = element.parentElement ?? element.getRootNode?.().host; up && flat; up = up.parentElement ?? up.getRootNode?.().host) {
       const s = getComputedStyle(up);
@@ -224,8 +201,7 @@ function frameOf(element, keepsRotation) {
     const scale = style.scale && style.scale !== 'none' ? new DOMMatrix(`scale(${style.scale.split(' ').slice(0, 2).join(',')})`) : new DOMMatrix();
     transform.e = transform.f = 0; // SnapDOM drops the root's translation
     const live = rotate.multiply(scale).multiply(transform);
-    // SnapDOM keeps the root's transform, or with outerTransforms false only its scale and skew,
-    // about its top left corner.
+    // SnapDOM keeps the root's transform (scale and skew only with outerTransforms: false) about its top left.
     const drawn = keepsRotation ? live : scale.multiply(scaleSkew(transform));
     for (let up = element.parentElement ?? element.getRootNode().host; up; up = up.parentElement ?? up.getRootNode().host) {
       const s = getComputedStyle(up), m = s.transform === 'none' ? null : new DOMMatrix(s.transform);
@@ -237,7 +213,7 @@ function frameOf(element, keepsRotation) {
     const xs = page.map(p => p.x), ys = page.map(p => p.y);
     const near = v => Math.abs(v - 1) < 0.01 ? 1 : v;
     const sx = near(box.width / (Math.max(...xs) - Math.min(...xs) || 1)), sy = near(box.height / (Math.max(...ys) - Math.min(...ys) || 1));
-    // From the page to the root's own layout box.
+    // Page to layout box.
     const toLayout = about(live, ox, oy).inverse()
       .multiply(new DOMMatrix().scale(1 / sx, 1 / sy).translate(-(box.left - Math.min(...xs) * sx), -(box.top - Math.min(...ys) * sy)));
     const shown = (keepsRotation ? about(live, ox, oy) : drawn).multiply(toLayout);
@@ -249,18 +225,18 @@ function frameOf(element, keepsRotation) {
 
 const none = v => !v || v === 'none';
 
-// Firefox as SnapDOM tells it (its isFirefox).
+// Mirrors SnapDOM's isFirefox.
 const firefox = () => typeof navigator !== 'undefined' && (navigator.userAgent || '').toLowerCase().includes('firefox');
 
-// Safari as SnapDOM tells it (its isSafari): the browsers whose captures it draws its Safari way.
+// Mirrors SnapDOM's isSafari, macOS WKWebView included.
 function safari() {
   const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent || '', low = ua.toLowerCase(), webkit = /applewebkit/i.test(ua);
   return low.includes('safari') && !/chrome|crios|fxios|android/.test(low) || webkit && /mobile/i.test(ua) && !/safari/i.test(ua) ||
     /(micromessenger|wxwork|wecom|windowswechat|macwechat)/i.test(ua) || /(baiduboxapp|baidubrowser|baidusearch|baiduboxlite)/i.test(low) ||
-    /ipad|iphone|ipod/.test(low) && webkit;
+    /ipad|iphone|ipod/.test(low) && webkit || webkit && !/(chrome|chromium|crios|edg|android)/i.test(ua);
 }
 
-// What SnapDOM leaves of a matrix with outerTransforms false: its scale and skew.
+// Scale and skew only, as SnapDOM draws with outerTransforms: false.
 function scaleSkew({ a, b, c, d }) {
   const sx = Math.hypot(a, b);
   if (!sx) return new DOMMatrix();
@@ -269,14 +245,10 @@ function scaleSkew({ a, b, c, d }) {
   return new DOMMatrix([sx, 0, sy ? shear : 0, sy, 0, 0]);
 }
 
-// The measurement moved into the capture's viewBox, in CSS pixels; null keeps the capture exact.
-// The box is what the canvas shows, in viewBox units. A capture given both width and height fits its
-// viewBox inside them, centered (Safari stretches it instead), and Firefox draws an export given
-// both fitted and centered too (the others stretch it): mapping the box onto the canvas is a stretch.
-// An export's crop is a window of the viewBox, drawn 1:1 (SnapDOM's cropSvgText), never a downscale: the box is the
-// window; over a fitted capture or a fitted export the capture stays exact.
+// The measurement in the drawn viewBox, in CSS pixels, or null to keep the capture exact.
+// Fitted sizes are centered (Safari stretches captures, only Firefox fits exports). Crops draw 1:1.
 function inView(shot, meta, fitted, exported, crop) {
-  if (!shot?.frame || !meta || !Number.isFinite(meta.vbW)) return null;
+  if (!shot?.frame || !meta || !(Number.isFinite(meta.vbW) && meta.vbW > 0 && Number.isFinite(meta.vbH) && meta.vbH > 0)) return null;
   const { contentX = 0, contentY = 0, vbW, vbH, clip, targetW, targetH } = meta, { toDrawn } = shot.frame;
   let width = vbW, height = vbH, left = 0, top = 0;
   const fit = (w, h) => { const k = Math.min(w / width, h / height); width = w / k; height = h / k; };
@@ -286,7 +258,7 @@ function inView(shot, meta, fitted, exported, crop) {
     width = Math.min(vbW, crop.x + crop.width) - left; height = Math.min(vbH, crop.y + crop.height) - top;
     if (!(width > 0 && height > 0)) return null;
   } else {
-    if (fitted && targetW && targetH) fit(targetW, targetH);
+    if (fitted && Number.isFinite(targetW) && targetW > 0 && Number.isFinite(targetH) && targetH > 0) fit(targetW, targetH);
     if (exported) fit(exported.width, exported.height);
   }
   const dx = contentX - (clip?.x ?? 0) - left + (crop ? 0 : (width - vbW) / 2), dy = contentY - (clip?.y ?? 0) - top + (crop ? 0 : (height - vbH) / 2);
@@ -304,12 +276,8 @@ function inView(shot, meta, fitted, exported, crop) {
   };
 }
 
-// Text over a photograph, SnapDOM's way: the export's own SVG drawn once more with every text white and all else
-// transparent (a layer first in its first <style>, so its important rules win), on the export's canvas (the crop as the
-// source rectangle). Its alpha is the text. Images are hidden, so a capture whose originals an export restored draws the
-// same mask. WebKit redraws a page's shadows as filters and moves its letters by up to 2 px, so there the mask grows by
-// 2 px; a first draw that comes back empty is drawn again (WebKit). null where there is no SVG, no text over a
-// photograph, or no mask: the text boxes stay exact.
+// The photo without its text: the export's SVG redrawn with only text visible gives a mask.
+// WebKit moves glyphs up to 2px under shadows, so the mask grows there. null keeps the text boxes exact.
 const MASK = encodeURIComponent('@layer snapdom-mask{*{color:#fff!important;-webkit-text-fill-color:#fff!important;' +
   'background:none!important;border-color:transparent!important;box-shadow:none!important;text-shadow:none!important;' +
   'outline:none!important}img,video,canvas,iframe,foreignObject svg{visibility:hidden!important}}');
@@ -318,7 +286,7 @@ async function withoutText(context, options, canvas, rects) {
   const over = rects.exactRects.filter(r => !r.edge && rects.photoRects.some(p => r.x < p.x + p.width && p.x < r.x + r.width && r.y < p.y + p.height && p.y < r.y + r.height));
   const url = over.length ? context.export?.url : null, meta = context.meta;
   if (typeof url !== 'string' || !url.startsWith('data:image/svg+xml') || !meta || !Number.isFinite(meta.vbW)) return null;
-  // SnapDOM's URL is encodeURIComponent of the SVG: the layer goes in after the first <style ...>, the URL left encoded.
+  // Insert the layer after the first <style> of the encoded URL.
   const at = url.search(/%3Cstyle(%20|%3E)/), end = at < 0 ? -1 : url.indexOf('%3E', at) + 3;
   if (end < 3) return null;
   const img = new Image();
@@ -341,7 +309,7 @@ async function withoutText(context, options, canvas, rects) {
     }
   } finally { free(draw); }
   if (!alpha) return null;
-  // A shadow with a length, read in the encoded URL (a declaration ends at ;, } or ").
+  // Any shadow with a px length.
   const grow = safari() && /(box|text)-shadow%3A(?:[^%]|%(?!3B|7D|22))*?px/i.test(url) ? 2 : 0;
   let mask = new Uint8Array(w * h);
   for (let i = 0; i < mask.length; i++) mask[i] = alpha[i * 4 + 3] ? 1 : 0;
@@ -351,8 +319,7 @@ async function withoutText(context, options, canvas, rects) {
       for (let dy = Math.max(0, y - grow); dy <= Math.min(h - 1, y + grow); dy++) out.fill(1, dy * w + Math.max(0, x - grow), dy * w + Math.min(w - 1, x + grow) + 1);
     mask = out;
   }
-  // The page without its text: each text sample takes the nearest sample left of it on its row that is not text (or
-  // right of it, at a row's start), changed where it would equal the drawn one, so every text sample differs.
+  // Fill each text pixel from its nearest non-text pixel on the row, never equal to the original.
   const data = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data, under = new Uint8ClampedArray(data);
   for (let y = 0; y < h; y++) {
     let last = -1;
@@ -368,9 +335,7 @@ async function withoutText(context, options, canvas, rects) {
   return { data: under, width: w, height: h, rects: over.map(({ x, y, width, height }) => ({ x, y, width, height })) };
 }
 
-// Where JPEG XL does not display (found on the first try, then remembered), a PNG of the exact
-// canvas, or of jpegxl/decode's copy (loaded only then). The saved Blob stays JPEG XL. The image
-// takes the drawn canvas's CSS size; its own canvases are emptied once read.
+// Shows the JPEG XL where the browser can, otherwise a PNG of the canvas or of jpegxl/decode's output.
 let showsJxl;
 async function image(blob, drawn, own, dpr, signal, exact) {
   const img = new Image(), wait = promise => abortable(promise, signal);
@@ -405,12 +370,9 @@ async function image(blob, drawn, own, dpr, signal, exact) {
   return img;
 }
 
-// A canvas holds its pixels until it is emptied, even once nothing reads it. Only the export's own
-// canvases are emptied, never one the app passed as `canvas`.
-// The capture's refusal of a canvas that reads back blank where its rectangles hold content (JXL_PLATFORM; its words, which cross
-// a worker, say "blank" in every jpegxl version).
 const blankCanvas = error => error?.code === 'JXL_PLATFORM' && /\bblank\b/.test(error?.message ?? '');
 
+// Release a canvas's memory. Never called on one the app passed in.
 function free(canvas) {
   if (typeof HTMLCanvasElement !== 'undefined' && canvas instanceof HTMLCanvasElement) canvas.width = canvas.height = 0;
 }
@@ -431,7 +393,7 @@ async function save(blob, filename) {
   const ios = navigator.userAgentData ? navigator.userAgentData.platform === 'iOS'
     : /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
   if (ios && navigator.canShare?.({ files: [file] })) {
-    // Closing the sheet is the person's choice; any other refusal is the export's failure.
+    // Dismissing the sheet is not an error.
     try { await navigator.share({ files: [file], title: filename }); } catch (error) { if (error.name !== 'AbortError') throw error; }
     return;
   }
@@ -447,8 +409,7 @@ async function save(blob, filename) {
   }
 }
 
-// Below 1:1, encode each candidate quietly and keep the smallest. Progress runs 0 to 1 across the candidates without
-// restarting; the export reports its 1 after the record.
+// Encode each candidate and keep the smallest, with one continuous progress.
 async function smaller(encoder, canvas, base, jobs, hooks) {
   const span = 1 / jobs.length;
   let best = null;

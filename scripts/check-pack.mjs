@@ -239,8 +239,8 @@ export async function callbacks(el: HTMLElement) {
 }
 // @ts-expect-error alternate modules require their codec
 jxl({ module: 'jpegxl/capture' })
-// @ts-expect-error the upload module carries efforts 1-3
-jxl({ module: 'jpegxl/upload', codec: upload, effort: 4 })
+// Later modules and efforts pass through
+jxl({ module: 'jpegxl/capture-later', codec: complete, effort: 10, webgpu: false })
 // @ts-expect-error helper workers are configured on the encoder module
 jxl({ helpers: true })
 `)
