@@ -3,7 +3,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import {
   hasCounters,
   buildCounterContext,
-  resolveCountersInContent
+  resolveCountersInContent,
+  listItemOrdinal
 } from '../src/modules/counter.js'
 
 beforeEach(() => {
@@ -285,5 +286,39 @@ describe('multi-counter declarations (whitespace grammar)', () => {
     const ctx = buildCounterContext(root)
     expect(ctx.getStack(span, 'c')).toEqual([7])
     expect(ctx.get(orphan, 'fresh')).toBe(3)
+  })
+})
+
+describe('listItemOrdinal', () => {
+  const list = (html) => {
+    const root = document.createElement('div')
+    root.innerHTML = html
+    document.body.appendChild(root)
+    return [...root.querySelectorAll('li')]
+  }
+
+  it('counts from 1 in a plain list', () => {
+    const [a, b, c] = list('<ol><li>a</li><li>b</li><li>c</li></ol>')
+    expect([a, b, c].map(listItemOrdinal)).toEqual([1, 2, 3])
+  })
+
+  it('starts at the list start and continues from an earlier value', () => {
+    const items = list('<ol start="3"><li>a</li><li value="7">b</li><li>c</li></ol>')
+    expect(items.map(listItemOrdinal)).toEqual([3, 7, 8])
+  })
+
+  it('counts down in a reversed list', () => {
+    expect(list('<ol reversed><li>a</li><li>b</li><li>c</li></ol>').map(listItemOrdinal)).toEqual([3, 2, 1])
+    expect(list('<ol reversed start="10"><li>a</li><li>b</li></ol>').map(listItemOrdinal)).toEqual([10, 9])
+  })
+
+  it('skips items that are not list items', () => {
+    const [, , c] = list('<ol><li>a</li><li style="display:none">b</li><li>c</li></ol>')
+    expect(listItemOrdinal(c)).toBe(2)
+  })
+
+  it('returns null outside a list', () => {
+    const [li] = list('<div><li>a</li></div>')
+    expect(listItemOrdinal(li)).toBeNull()
   })
 })
