@@ -27,6 +27,8 @@ const STYLES = `
   }
   .i484 .autoblock { display: block }
   .i484 .grid { display: grid; grid-template-columns: max-content }
+  .i484 .fit { display: block; width: fit-content }
+  .i484 .maxc { display: block; width: max-content }
 `
 
 function svgOf(raw) {
@@ -127,6 +129,18 @@ describe('#484 span with display:block keeps its authored width', () => {
     const svg = svgOf(await snapdom.toRaw(host))
     const rule = spanRule(svg, 0)
     expect(/(?:^|;)\s*(?:width|inline-size):\s*\d/.test(rule)).toBe(false)
+  })
+
+  // #611: softened, the keyword fell back to auto and the span stretched to the container.
+  // Firefox has no Typed OM, so the keyword cannot be read there.
+  it.skipIf(!('computedStyleMap' in Element.prototype))('draws a blockified span and b with width: fit-content or max-content at their live width', async () => {
+    host.innerHTML = '<span class="fit">a span</span><b class="fit">a b element</b><span class="maxc">a wider span</span>'
+    const live = [...host.children].map((el) => el.getBoundingClientRect().width)
+    for (const w of live) expect(w).toBeLessThan(200)
+    const shadow = await mountClone(host)
+    const cloned = [...shadow.querySelector('div').children].map((el) => el.getBoundingClientRect().width)
+    expect(cloned.length).toBe(3)
+    cloned.forEach((w, i) => expect(w).toBeCloseTo(live[i], 0))
   })
 
   it('keeps an inline-styled width on a flex-item span', async () => {

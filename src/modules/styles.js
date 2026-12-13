@@ -429,14 +429,10 @@ function hasRenderedContent(el) {
  * @param {Element} el
  * @param {CSSStyleDeclaration} cs live computed style of `el`
  * @param {boolean} isFlexItem
+ * @param {string|null} authored its computed width from Typed OM (typedWidth)
  */
-function hasSpecifiedWidth(el, cs, isFlexItem) {
-  try {
-    if (typeof el.computedStyleMap === 'function') {
-      const v = el.computedStyleMap().get('width')
-      if (v != null) return !isContentWidthKeyword(String(v).trim().toLowerCase())
-    }
-  } catch { /* fall through to the layout probes */ }
+function hasSpecifiedWidth(el, cs, isFlexItem, authored) {
+  if (authored) return !isContentWidthKeyword(authored)
   /* c8 ignore start -- reached without Typed OM (Firefox); coverage runs on chromium */
   const inlineWidth = el.style && (el.style.width || el.style.inlineSize)
   if (inlineWidth && !isContentWidthKeyword(String(inlineWidth).trim().toLowerCase())) return true
@@ -446,6 +442,18 @@ function hasSpecifiedWidth(el, cs, isFlexItem) {
   return isFlexItem || usedWidthDiffersFromAvailable(el, cs)
   /* c8 ignore stop */
 }
+
+/** The computed `width` from Typed OM, where `auto` stays `auto`; null without it (Firefox). */
+function typedWidth(el) {
+  try {
+    const v = el.computedStyleMap?.().get('width')
+    if (v != null) return String(v).trim().toLowerCase()
+  } catch { /* the layout probes answer instead */ }
+  return null
+}
+
+/** Widths that shrink a block box around its content, unlike `auto` and `stretch`. */
+const INTRINSIC_WIDTH = /^(?:-webkit-)?(?:fit-content|max-content|min-content)/
 
 /** Computed `width` values that still let the box be sized by its content or its container. */
 const CONTENT_WIDTH_KEYWORDS = new Set([
@@ -1030,9 +1038,12 @@ export function inlineAllStyles(source, clone, sessionOrCtx, opts) {
     // #484: softening reproduces the box only when its `width` is auto: a blockified
     // `span{display:block;width:16px}` and a flex/grid item (no floor, #406) lost the authored
     // width. An author-specified width counts as not sized by content.
-    if (sizedByContent && softenNeedsAutoWidth(tag, snap, flexItem) &&
-        hasSpecifiedWidth(source, pre, flexItem)) {
-      sizedByContent = false
+    if (sizedByContent && softenNeedsAutoWidth(tag, snap, flexItem)) {
+      const authored = typedWidth(source)
+      if (hasSpecifiedWidth(source, pre, flexItem, authored)) sizedByContent = false
+      // #611: softened, a blockified `width: fit-content` falls back to auto and stretches to
+      // the container. The keyword keeps it shrunk around its text; the floor still applies.
+      else if (!flexItem && authored && INTRINSIC_WIDTH.test(authored)) clone.style.width = authored
     }
     // Content and flex-item state change what getStyleKey writes for a soften-eligible box.
     flags += (sizedByContent ? '|c' : '') + (flexItem ? '|f' : '')
