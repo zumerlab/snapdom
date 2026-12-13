@@ -403,7 +403,7 @@ while photos take the quality, in one JPEG XL file. The encoder is rapier-jxl, p
 as [jpegxl](https://www.npmjs.com/package/jpegxl) (MIT), an optional peer.
 
 ```bash
-npm install jpegxl@^8.4.0
+npm install jpegxl
 ```
 
 ```js
@@ -417,10 +417,12 @@ await result.download({ format: 'jxl', filename: 'card' });
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `module` | `string` | `'jpegxl/capture-complete'` | With your `codec`: `'jpegxl/capture'` (exact, efforts 1-5) or `'jpegxl/upload'` (photographic, efforts 1-3) |
+| `module` | `string` | `'jpegxl/capture-complete'` | Any other jpegxl capture module with your `codec`, such as `'jpegxl/capture'` (every pixel exact) or `'jpegxl/upload'` (photographic) |
 | `codec` | `object` | imported capture-complete module | An encoder with `prepare` and `capture` |
-| `effort` | `number` | `3` | Default effort, 1-9 with capture-complete |
-| `webgpu` | `false \| 'required'` | none | Capture-complete only: disable WebGPU, or require a device |
+| `effort` | `number` | `3` | Default effort, checked by jpegxl |
+| `webgpu` | `false \| 'required'` | none | Disable WebGPU, or require a device for work that uses it |
+
+Default Effort 3 is fast but does not make the smallest files. A higher effort like Rapier's default Effort 7 takes longer to make significantly smaller files.
 
 For the smaller exact-only module:
 

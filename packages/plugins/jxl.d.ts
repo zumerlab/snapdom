@@ -1,14 +1,16 @@
-/** JPEG XL exports. The host owns the plugin contract; jpegxl remains an optional peer. */
+/** JPEG XL export plugin. jpegxl is an optional peer. */
 import type { SnapdomPlugin, CanvasCrop } from '@zumer/snapdom';
 
-/** Every pixel exact, efforts 1-5. */
+/** Every pixel exact. */
 export type ExactCaptureModule = 'jpegxl/capture';
-/** Photographic capture, efforts 1-3. */
+/** Photographic capture. */
 export type UploadCaptureModule = 'jpegxl/upload';
-/** Exact text and lossy photos, efforts 1-9. The default. */
+/** Exact text and lossy photos. The default. */
 export type CompleteCaptureModule = 'jpegxl/capture-complete';
-export type JxlCaptureModule = ExactCaptureModule | UploadCaptureModule | CompleteCaptureModule;
-export type JxlEffort = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+/** These three or any later jpegxl capture module. */
+export type JxlCaptureModule = ExactCaptureModule | UploadCaptureModule | CompleteCaptureModule | (string & {});
+/** Checked by jpegxl. */
+export type JxlEffort = number;
 
 /** Reported once for the file the export returns. */
 export interface JxlEncodedRecord {
@@ -20,7 +22,7 @@ export interface JxlEncodedRecord {
 
 /** A directly imported capture module, or an encoder with its prepare and capture methods. */
 export interface JxlEncoder {
-  prepare(operation?: 'capture'): Promise<void>;
+  prepare(operation?: string): Promise<void>;
   capture(input: HTMLCanvasElement, options?: Record<string, unknown>): Promise<{
     meetsTarget: boolean;
     bytes?: Uint8Array | null;
@@ -30,24 +32,21 @@ export interface JxlEncoder {
   }>;
 }
 
-/** Alternate modules need the codec you import. Configure helpers on that module. */
+/** Other modules need their imported codec. */
 export type JxlOptions = {
   module?: CompleteCaptureModule;
   codec?: JxlEncoder;
-  /** Default 3; each export can override it. */
+  /** Default Effort 3 is fast but does not make the smallest files. A higher effort like Rapier's default Effort 7 takes longer to make significantly smaller files. Each export can override it. */
   effort?: JxlEffort;
-  /** Disable WebGPU, or require a device for work that uses it. */
+  /** false disables WebGPU. 'required' fails without a device. */
   webgpu?: false | 'required';
 } | {
-  module: ExactCaptureModule;
+  module: JxlCaptureModule;
   codec: JxlEncoder;
-  effort?: 1 | 2 | 3 | 4 | 5;
-  webgpu?: never;
-} | {
-  module: UploadCaptureModule;
-  codec: JxlEncoder;
-  effort?: 1 | 2 | 3;
-  webgpu?: never;
+  /** Default 3. Each export can override it. */
+  effort?: JxlEffort;
+  /** false disables WebGPU. 'required' fails without a device. */
+  webgpu?: false | 'required';
 };
 
 /** Export options and encoding callbacks. Callback promises settle before the export does. */
@@ -63,6 +62,7 @@ export interface JxlExportOptions {
   backgroundColor?: string | null;
   filename?: string;
   format?: string;
+  /** Overrides the plugin's effort. */
   effort?: JxlEffort;
   signal?: AbortSignal;
   /** Encoding progress from 0 to 1, after SnapDOM draws. */

@@ -5,13 +5,15 @@ import { jxl as plugin } from '../packages/plugins/jxl.js'
 import * as captureComplete from 'jpegxl/capture-complete'
 import * as capture from 'jpegxl/capture'
 import * as upload from 'jpegxl/upload'
+import plugins from '../packages/plugins/package.json'
+import readme from '../packages/plugins/README.md?raw'
 
-// In a page each module's name is its worker queue (jpegxl 8.4.0): an encoder with prepare and capture.
+// In a page each module name is a worker queue with prepare and capture.
 const queues = { 'jpegxl/capture-complete': captureComplete, 'jpegxl/capture': capture, 'jpegxl/upload': upload }
 
 // A real jpegxl encoder that records what the plugin asked of it, and where the red text is on
 // the canvas it was given.
-function recording(module = 'jpegxl/capture-complete') {
+function recording(module = 'jpegxl/capture-complete', withheld = []) {
   const real = queues[module]
   const calls = []
   return {
@@ -19,7 +21,9 @@ function recording(module = 'jpegxl/capture-complete') {
     prepare: (kind) => real.prepare(kind),
     capture: (canvas, options) => {
       calls.push({ canvas, width: canvas.width, height: canvas.height, ink: inkOf(canvas), ...options })
-      return real.capture(canvas, options)
+      const passed = { ...options }
+      for (const name of withheld) delete passed[name]
+      return real.capture(canvas, passed)
     },
   }
 }
@@ -141,8 +145,8 @@ describe('jxl plugin', () => {
     expect(Object.keys(exports).sort()).toEqual(['blob', 'download', 'jxl'])
   })
 
-  it('the upload module needs its explicit codec; an unknown module is refused', async () => {
-    expect(() => jxl({ module: 'jpegxl' })).toThrow(/module/)
+  it('every module but the default needs its explicit codec', async () => {
+    expect(() => jxl({ module: 'jpegxl' })).toThrow(/needs its codec/)
     expect(jxl({ module: 'jpegxl/capture-complete' })).toBe(jxl())
     // The default module loads its own door; an alternate module is the codec the caller imports (jxl.js, create()).
     expect(() => jxl({ module: 'jpegxl/upload' })).toThrow(/needs its codec/)
@@ -150,6 +154,21 @@ describe('jxl plugin', () => {
       const result = await snapdom(el, { plugins: [jxl(options)] })
       expect((await result.toBlob({ format: 'jxl', dpr: 1, quality: 0.8 })).type).toBe('image/jxl')
     }
+  })
+
+  it('a module, effort or webgpu the plugin has not heard of passes through to jpegxl', async () => {
+    // jpegxl 9 refuses webgpu for capture, so the real encoder does not get it.
+    const later = recording('jpegxl/capture-complete', ['webgpu'])
+    const result = await snapdom(el, { plugins: [jxl({ module: 'jpegxl/capture-later', codec: later, effort: 4, webgpu: false })] })
+    expect((await result.toBlob({ format: 'jxl', dpr: 1, quality: 0.8 })).type).toBe('image/jxl')
+    expect(later.calls[0]).toMatchObject({ effort: 4, webgpu: false })
+    expect(() => jxl({ module: 'jpegxl/capture', codec: recording('jpegxl/capture'), webgpu: false })).not.toThrow()
+  })
+
+  it('the jpegxl peer takes every later release, and the docs install the latest', () => {
+    expect(plugins.peerDependencies.jpegxl).toBe('>=8.4.0')
+    expect(plugins.devDependencies.jpegxl).toBe('>=8.4.0')
+    expect(readme).toContain('npm install jpegxl\n')
   })
 
   it('toBlob({ format: "jxl" }) gives a JPEG XL file; other formats stay SnapDOM\'s', async () => {
@@ -435,7 +454,8 @@ describe('jxl plugin: SnapDOM features', () => {
   // A capture of <html> keeps the margins inside it, <body>'s own and those of its first children, so the text is
   // drawn where the page has it: each of these captures takes the quality with its text on exact rectangles.
   for (const [name, bodyCss, firstMargin] of [['no collapsing margin', 'margin:0', 0],
-    ['a collapsing first margin', 'margin:0', 14], ['body margin 8px', 'margin:8px', 0]]) {
+    ['a collapsing first margin', 'margin:0', 14], ['body margin 8px', 'margin:8px', 0],
+    ['a collapsed 32px body margin', 'margin:32px 0 0', 40]]) {
     it(`captures document.documentElement with ${name}`, async () => {
       const saved = document.body.style.cssText
       document.body.style.cssText = bodyCss
@@ -646,6 +666,41 @@ describe('jxl plugin: SnapDOM features', () => {
     await exportOf(result)
     expect(calls[0].height).toBeLessThan(34000)
     expect(calls[0].fidelity).toBe('exact')
+  })
+
+  it('a zero-size node exports cleanly', async () => {
+    const zero = document.createElement('div')
+    zero.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0'
+    document.body.appendChild(zero)
+    made.push(() => zero.remove())
+    const codec = recording()
+    const result = await snapdom(zero, { plugins: [jxl({ codec })] })
+    const blob = await exportOf(result)
+    expect(blob.type).toBe('image/jxl')
+    expect(isJxl(new Uint8Array(await blob.arrayBuffer()))).toBe(true)
+    for (const r of [...(codec.calls[0].exactRects ?? []), ...(codec.calls[0].photoRects ?? [])]) {
+      expect(Number.isFinite(r.x) && Number.isFinite(r.y) && Number.isFinite(r.width) && Number.isFinite(r.height)).toBe(true)
+    }
+  })
+
+  it('non-positive viewBox or target dimensions fall back cleanly', async () => {
+    const el = card()
+    const codec = recording()
+    const p = jxl({ codec })
+    const result = await snapdom(el, { plugins: [p] })
+    const exports = p.defineExports({ exports: { canvas: (o) => result.toCanvas(o) } })
+    for (const meta of [{ ...result.meta, vbW: 0 }, { ...result.meta, vbH: 0 }, { ...result.meta, vbW: -10, vbH: 100 }]) {
+      const ctx = { element: el, meta }
+      p.afterClone(ctx)
+      await exports.blob(ctx, { format: 'jxl', dpr: 1, quality: 0.8 })
+      expect(codec.calls.at(-1).fidelity).toBe('exact')
+    }
+    for (const dims of [{ width: 0, height: 0, targetW: 0, targetH: 0 }, { width: -10, height: 100, targetW: -10, targetH: 100 }]) {
+      const ctx = { element: el, width: dims.width, height: dims.height, meta: { ...result.meta, targetW: dims.targetW, targetH: dims.targetH } }
+      p.afterClone(ctx)
+      await exports.blob(ctx, { format: 'jxl', dpr: 1, quality: 0.8 })
+      check(codec.calls.at(-1), 18)
+    }
   })
 })
 

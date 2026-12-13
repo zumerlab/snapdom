@@ -11,7 +11,7 @@ async function jpegXl(el: Element) {
   const png: Blob = await result.toBlob({ format: 'png' })
   // @ts-expect-error Only the formats core or a plugin writes.
   await result.toBlob({ format: 'gif' })
-  // @ts-expect-error Effort is 1-9.
+  // jpegxl checks efforts.
   jxl({ effort: 10 })
   void img; void blob; void png
 }
