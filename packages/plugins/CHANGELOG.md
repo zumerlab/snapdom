@@ -1,5 +1,13 @@
 # Plugin changes
 
+## 6.0.2
+
+> 13 December 2026
+
+**Features**
+
+- **plugins:** jxl works with jpegxl 9 and later [`#613`](https://github.com/zumerlab/snapdom/pull/613)
+
 ## 6.0.1
 
 > 2 December 2026
