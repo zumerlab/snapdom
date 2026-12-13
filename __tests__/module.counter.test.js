@@ -197,6 +197,17 @@ describe('multi-counter declarations (whitespace grammar)', () => {
     expect(ctx.get(root, 'section')).toBe(7)
   })
 
+  it('starts the counter over in each list when nothing resets it (#609)', () => {
+    const root = document.createElement('div')
+    root.innerHTML = '<ol><li>a</li><li>b</li><li>c</li></ol><ol><li>a</li><li>b</li><li>c</li></ol>'
+    for (const li of root.querySelectorAll('li')) li.style.counterIncrement = 'step'
+    document.body.appendChild(root)
+    const ctx = buildCounterContext(root)
+    const [first, second] = [...root.children].map(ol => [...ol.children].map(li => ctx.get(li, 'step')))
+    expect(first).toEqual([1, 2, 3])
+    expect(second).toEqual([1, 2, 3])
+  })
+
   it('increments every counter in one declaration', () => {
     const root = document.createElement('div')
     root.style.counterReset = 'a 0 b 0'

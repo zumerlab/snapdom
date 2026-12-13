@@ -235,10 +235,11 @@ export function buildCounterContext(root) {
         ? finalStack.slice(0, depth)
         : inStack.slice())
     }
-    // Counters created by increment (no prior existence, no reset) are
-    // implicitly root-level and should propagate to siblings at depth 1.
+    // A counter this element instantiated (an increment with none in scope, CSS Lists 3 §4.2)
+    // reaches its following siblings. One a descendant instantiated stays inside: a second
+    // list with no counter-reset counted on from the first (#609).
     for (const [name, finalStack] of nextCarry) {
-      if (!siblingCarry.has(name) && finalStack.length && !parentMap.has(name)) {
+      if (!siblingCarry.has(name) && finalStack.length && curr.has(name) && !parentMap.has(name)) {
         siblingCarry.set(name, finalStack.slice(0, 1))
       }
     }
