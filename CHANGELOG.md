@@ -2,6 +2,41 @@
 
 All notable changes to this project will be documented in this file. 
 
+#### [v3.10.1](https://github.com/zumerlab/snapdom/compare/v3.10.0...v3.10.1)
+
+> 13 December 2026
+
+**Fixes**
+
+- **core:** a captured list item keeps the number its list gives it [`#612`](https://github.com/zumerlab/snapdom/pull/612)
+- **browser:** detect macOS WKWebView as Safari [`#607`](https://github.com/zumerlab/snapdom/pull/607)
+- **styles:** a blockified span keeps width: fit-content [`7b48918`](https://github.com/zumerlab/snapdom/commit/7b489187688f8a28d75e627e9ec44746e0e16008)
+- **counter:** a counter nothing resets starts over in each list [`033a9ca`](https://github.com/zumerlab/snapdom/commit/033a9ca541d680a061827ea540e03486a9844773)
+- **clip:** sticky cells stay inside their scroll box [`f7bed90`](https://github.com/zumerlab/snapdom/commit/f7bed905ef9e24222a1eada8f913eb45897c08b4)
+- **clip:** culled table rows and row groups keep their place in the table [`6121674`](https://github.com/zumerlab/snapdom/commit/6121674e33b4bed8c709a77fc415f2ebcf90722a)
+- **svg:** shared image layers respect the length limit of the whole declaration [`74f156a`](https://github.com/zumerlab/snapdom/commit/74f156a5139d84386586f3e95d4f309c584b3a05)
+- **fonts:** a wave of font files grows by doubling, and a shared timeout is asked for again alone [`9107ec4`](https://github.com/zumerlab/snapdom/commit/9107ec4b0ec2c3729bd961837a7b2d774980ee1c)
+- **clip:** a fixed or sticky box gets its 2px of slack only where text can wrap [`b09677c`](https://github.com/zumerlab/snapdom/commit/b09677cf687baa55bffd0ae589a33791540dc43a)
+- **safari:** the first draw waits for a large embedded image to paint [`2820ee1`](https://github.com/zumerlab/snapdom/commit/2820ee13c24c3e2abf2950f2bc323fff8c95483a)
+- **svg:** layers of one declaration are counted together however far apart [`ab0e42b`](https://github.com/zumerlab/snapdom/commit/ab0e42b492a618b9f45290578d95a33ed1065deb)
+
+**Performance**
+
+- **svg:** an image several elements use through CSS is written once [`#600`](https://github.com/zumerlab/snapdom/pull/600)
+- **clip:** the font walks of a clip capture follow the clip [`ed6d182`](https://github.com/zumerlab/snapdom/commit/ed6d182c26fc7f15e92a840a5289f6b4e003d231)
+- **fonts:** font files are fetched in waves, and a source behind an embedded one is not read [`5e2125f`](https://github.com/zumerlab/snapdom/commit/5e2125fce8cb78b0d184fd28d2a284083494f298)
+- **svg:** an image several elements use through CSS is written once (#600) [`3d82b8b`](https://github.com/zumerlab/snapdom/commit/3d82b8b510aa9e9f0c3300e05990a3e13aaff2f9)
+
+**Docs**
+
+- **llms:** stability and size [`#608`](https://github.com/zumerlab/snapdom/pull/608)
+- **snapstudio:** available on Firefox Add-ons [`52ecd08`](https://github.com/zumerlab/snapdom/commit/52ecd08adf151c3e564273d73718f86b58471408)
+- **clip:** note the far positioned pseudo-element as a known limit of the cull [`ae03076`](https://github.com/zumerlab/snapdom/commit/ae03076345b7c4c50ba47053cccffb5dcd48996a)
+
+**Chores**
+
+- update contributors list [`0ad6332`](https://github.com/zumerlab/snapdom/commit/0ad6332eddc7ec15759f1af06373caaa861fd21b)
+
 #### [v3.10.0](https://github.com/zumerlab/snapdom/compare/v3.9.0...v3.10.0)
 
 > 6 December 2026
