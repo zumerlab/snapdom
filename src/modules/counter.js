@@ -98,6 +98,36 @@ export function counterPairs(decl, dflt) {
 }
 
 /**
+ * The number a live list item's marker shows, from its list alone: the `<ol>`'s `start` (or,
+ * for `reversed`, the item count), a step per earlier list item, and an earlier `value`.
+ * A capture of the item on its own has no list around it, so the marker restarted at 1 (#610).
+ * Returns null for an item outside a list, which the page numbers 1 as well.
+ * Pinned by __tests__/module.counter.test.js and __tests__/core.prepare.listItemRoot.test.js.
+ * @param {Element} li
+ * @returns {number|null}
+ */
+export function listItemOrdinal(li) {
+  const list = li?.parentElement
+  if (!list || !/^(OL|UL|MENU)$/.test(list.tagName)) return null
+  const ordered = list.tagName === 'OL'
+  const reversed = ordered && list.hasAttribute('reversed')
+  const isItem = (el) => {
+    if (el.tagName !== 'LI') return false
+    try { return getComputedStyle(el).display === 'list-item' } catch { return true }
+  }
+  const items = Array.prototype.filter.call(list.children, isItem)
+  const start = ordered ? parseInt(list.getAttribute('start'), 10) : NaN
+  let n = Number.isFinite(start) ? start : (reversed ? items.length : 1)
+  for (let i = 0; i < items.length; i++) {
+    if (i > 0) n += reversed ? -1 : 1
+    const own = ordered ? parseInt(items[i].getAttribute('value'), 10) : NaN
+    if (Number.isFinite(own)) n = own
+    if (items[i] === li) return n
+  }
+  return null
+}
+
+/**
  * Build each Element's counter stacks in one DOM walk. Built lazily once per capture
  * (pseudo.js lazyCounterContext), so a page with no counter in a pseudo never walks.
  * Pinned by __tests__/module.counter.test.js.
