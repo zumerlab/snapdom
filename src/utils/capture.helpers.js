@@ -215,6 +215,12 @@ export function composeResidual2D(baseTransform, ind) {
  * align-content gives it back the place vertical-align gave it.
  * Pinned by __tests__/core.clip.stickyInScroller.test.js.
  *
+ * A box inside a stacking context is hoisted only to that context (stackingHost), which keeps
+ * its place in the stacking order: at the root, a sticky header row of a table inside a dialog
+ * with a z-index painted under the dialog. Its coordinates are then taken from the context's
+ * containing block for absolute boxes.
+ * Pinned by __tests__/core.clip.stickyInStackingContext.test.js.
+ *
  * `scrolledOnly` is the pass for a capture that needs no other re-anchoring (no clip, a root
  * that is not scrolled): it takes only the sticky boxes inside a scrolled box, which the
  * scroll wrapper would otherwise carry away with the rest of the content.
@@ -232,6 +238,7 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     cloneRoot.style.position = 'relative'
   }
   const hoisted = []
+  let cloneOf = null
   for (const [cloneEl, orig] of nodeMap) {
     if (orig?.nodeType !== 1) continue
     // An outer <svg> is a CSS box like any HTML element (#522); inner SVG nodes are not.
@@ -270,8 +277,20 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
       w = /** @type {HTMLElement} */ (orig).offsetWidth || r.width
       h = /** @type {HTMLElement} */ (orig).offsetHeight || r.height
     }
-    let base = root
+    // The box's coordinates are taken from `base`, its containing block once frozen: in a
+    // stacking context (stackingHost), that of an absolute child of the context.
+    let base = root, host = cloneRoot
     if (inShadow) base = findCBAncestor(orig, root) || root
+    else {
+      const ctx = stackingHost(orig, pos, root, styleCache)
+      const ctxClone = ctx && (cloneOf ||= invert(nodeMap)).get(ctx)
+      // A context frozen before it, and left out as nothing of it shows, holds it no more.
+      if (ctxClone && cloneRoot.contains(ctxClone)) {
+        const ccs = styleCache.get(ctx) || getStyle(ctx)
+        host = ctxClone
+        base = ccs.position !== 'static' || containsFixed(ccs) ? ctx : findCBAncestor(ctx, root) || root
+      }
+    }
     const baseUsed = base === root ? rootZoom : usedZoom(base)
     const baseR = base === root ? rootR : windowRect(base, baseUsed)
     // clientLeft/clientTop are in the base's own pixels.
@@ -324,10 +343,13 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     // Chromium 148/149 raster bug: an absolute box EXACTLY on the output window edge makes a
     // LATER positioned sibling vanish, and a stuck sticky sits exactly there. Nudge it 1px
     // outside (clipped away) to break the coincidence.
+    // The window edge is in root coordinates; `ox`,`oy` put base coordinates there.
     const hoistZoom = zoom / rootZoom
+    const ox = base === root ? 0 : (baseR.left - rootR.left) / rootZoom - (root.clientLeft || 0) + (base.clientLeft || 0) * baseUsed / rootZoom
+    const oy = base === root ? 0 : (baseR.top - rootR.top) / rootZoom - (root.clientTop || 0) + (base.clientTop || 0) * baseUsed / rootZoom
     if (edge) {
-      if (Math.abs(top * hoistZoom - edge.y) < 0.5) { top -= 1; boxH += 1 }
-      if (Math.abs(left * hoistZoom - edge.x) < 0.5) { left -= 1; boxW += 1 }
+      if (Math.abs(top * hoistZoom + oy - edge.y) < 0.5) { top -= 1; boxH += 1 }
+      if (Math.abs(left * hoistZoom + ox - edge.x) < 0.5) { left -= 1; boxW += 1 }
     }
     cloneEl.style.position = 'absolute'
     cloneEl.style.left = `${left}px`
@@ -345,34 +367,36 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     }
     if (!inShadow) {
       if (hoistZoom !== (parseFloat(cs.zoom) || 1)) cloneEl.style.zoom = String(hoistZoom)
-      // The area in the root's pixels, where the wrapper is laid out, if it cuts the box.
+      // The area from the base, in the root's pixels (the host's, as no zoom lies between),
+      // where the wrapper is laid out, if it cuts the box.
       let cut = null
       if (area && (r.left < area.left - 0.5 || r.left + r.width > area.right + 0.5 ||
           r.top < area.top - 0.5 || r.top + r.height > area.bottom + 0.5)) {
         cut = {
-          left: (area.left - rootR.left) / rootZoom - (root.clientLeft || 0),
-          top: (area.top - rootR.top) / rootZoom - (root.clientTop || 0),
+          left: (area.left - baseR.left) / rootZoom - (base.clientLeft || 0) * baseUsed / rootZoom,
+          top: (area.top - baseR.top) / rootZoom - (base.clientTop || 0) * baseUsed / rootZoom,
           width: (area.right - area.left) / rootZoom,
           height: (area.bottom - area.top) / rootZoom,
         }
         // The same Chromium raster bug as above, for a wrapper exactly on the window edge.
         if (edge) {
-          if (Math.abs(cut.top - edge.y) < 0.5) { cut.top -= 1; cut.height += 1 }
-          if (Math.abs(cut.left - edge.x) < 0.5) { cut.left -= 1; cut.width += 1 }
+          if (Math.abs(cut.top + oy - edge.y) < 0.5) { cut.top -= 1; cut.height += 1 }
+          if (Math.abs(cut.left + ox - edge.x) < 0.5) { cut.left -= 1; cut.width += 1 }
         }
         cloneEl.style.left = `${left - cut.left / hoistZoom}px`
         cloneEl.style.top = `${top - cut.top / hoistZoom}px`
       }
-      hoisted.push([cloneEl, cut])
+      hoisted.push([cloneEl, cut, host])
     }
   }
-  // Boxes in a row that the same area cuts share one wrapper. It has no z-index, so it makes
-  // no stacking context and each box keeps its place among the others.
-  let wrapper = null, wrapperKey = ''
-  for (const [el, cut] of hoisted) {
-    if (!cut) { wrapper = null; cloneRoot.appendChild(el); continue }
+  // Boxes in a row that the same area cuts in the same host share one wrapper. It has no
+  // z-index, so it makes no stacking context and each box keeps its place among the others.
+  let wrapper = null, wrapperKey = '', wrapperHost = null
+  for (const [el, cut, host] of hoisted) {
+    if (!cut) { wrapper = null; host.appendChild(el); continue }
     const key = `${cut.left},${cut.top},${cut.width},${cut.height}`
-    if (!wrapper || key !== wrapperKey) {
+    if (!wrapper || key !== wrapperKey || host !== wrapperHost) {
+      wrapperHost = host
       wrapper = cloneRoot.ownerDocument.createElement('div')
       wrapperKey = key
       // baseCSS styles every div: `all` clears that (see the scroll wrapper, core/prepare.js).
@@ -383,10 +407,17 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
       wrapper.style.width = `${cut.width}px`
       wrapper.style.height = `${cut.height}px`
       wrapper.style.overflow = 'hidden'
-      cloneRoot.appendChild(wrapper)
+      host.appendChild(wrapper)
     }
     wrapper.appendChild(el)
   }
+}
+
+/** The clone for each source node: nodeMap read the other way. */
+function invert(nodeMap) {
+  const map = new Map()
+  for (const [cloneNode, orig] of nodeMap) map.set(orig, cloneNode)
+  return map
 }
 
 /**
@@ -434,6 +465,79 @@ function clipAreaOf(orig, pos, root, styleCache) {
     p = acs.position
   }
   return area
+}
+
+/** Whether a box clips what it holds: its overflow, or paint containment. */
+function clipsContent(acs) {
+  return /paint|strict|content/.test(acs.contain || '') ||
+    (acs.overflowX && acs.overflowX !== 'visible') || (acs.overflowY && acs.overflowY !== 'visible')
+}
+
+/** Whether a box transforms what it holds, individual transform properties included. */
+function transformsContent(acs) {
+  return ['transform', 'translate', 'rotate', 'scale'].some((p) => acs[p] && acs[p] !== 'none')
+}
+
+/**
+ * Whether a box's transform changes more than the place of what it holds. A translation moves
+ * a frozen box and the containing block its window coordinates are taken from alike; a scale,
+ * rotation or skew does not keep their distance (and an unreadable one counts as such).
+ */
+function bendsContent(el, acs) {
+  if (!transformsContent(acs)) return false
+  const M = composeResidual2D(acs.transform && acs.transform !== 'none' ? acs.transform : '', readIndividualTransforms(el))
+  return !M || !M.is2D || M.a !== 1 || M.b !== 0 || M.c !== 0 || M.d !== 1
+}
+
+/**
+ * Whether a box forms a stacking context, so what it holds paints at its place in the stacking
+ * order: CSS 2.2 Appendix E, and the properties later specs made form one. One it misses only
+ * hosts a frozen box higher up, as every frozen box was hosted before.
+ * @param {CSSStyleDeclaration} acs
+ * @param {CSSStyleDeclaration|null} parentCs
+ */
+function formsStackingContext(acs, parentCs) {
+  if (acs.display === 'contents') return false
+  const pos = acs.position
+  if (pos === 'fixed' || pos === 'sticky' || pos === '-webkit-sticky') return true
+  if (acs.zIndex !== 'auto' && (pos !== 'static' || /flex|grid/.test(parentCs?.display || ''))) return true
+  if (parseFloat(acs.opacity) < 1 || acs.isolation === 'isolate' || (acs.mixBlendMode && acs.mixBlendMode !== 'normal')) return true
+  if (transformsContent(acs) || containsFixed(acs)) return true
+  if (['clipPath', 'maskImage', 'viewTransitionName'].some((p) => acs[p] && acs[p] !== 'none')) return true
+  if (/size/.test(acs.containerType || '')) return true
+  return /opacity|clip-path|mask|isolation|mix-blend-mode/.test(acs.willChange || '')
+}
+
+/**
+ * The box a frozen fixed or sticky box goes into: the nearest stacking context holding it, so
+ * it keeps its place in the stacking order. At the clone root, a sticky header row of a table
+ * inside a dialog with a z-index painted under the dialog and was missing.
+ * Only a context above every box the move must still escape: one that scales, rotates, skews
+ * or zooms, which the frozen coordinates (window pixels) leave out; a scrolled one, whose scroll
+ * wrapper would move it; and for a fixed box, one that clips below its containing block, where
+ * the page does not clip it. Null for the clone root.
+ * Pinned by __tests__/core.clip.stickyInStackingContext.test.js.
+ * @param {Element} orig
+ * @param {string} pos - computed position of `orig`
+ * @param {Element} root
+ * @param {WeakMap<Element, CSSStyleDeclaration>} styleCache
+ * @returns {Element|null}
+ */
+function stackingHost(orig, pos, root, styleCache) {
+  let host = null
+  let fixedFree = pos === 'fixed'
+  for (let a = composedParent(orig); a && a !== root && a.nodeType === 1; a = composedParent(a)) {
+    const acs = styleCache.get(a) || getStyle(a)
+    const escaped = bendsContent(a, acs) || (parseFloat(acs.zoom) || 1) !== 1 || a.scrollTop || a.scrollLeft ||
+      (fixedFree && !containsFixed(acs) && clipsContent(acs))
+    if (escaped) host = null
+    else if (!host) {
+      const parent = composedParent(a)
+      if (formsStackingContext(acs, parent?.nodeType === 1 ? styleCache.get(parent) || getStyle(parent) : null)) host = a
+    }
+    if (containsFixed(acs)) fixedFree = false
+  }
+  return host
 }
 
 /**
