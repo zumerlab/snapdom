@@ -114,6 +114,11 @@ describe('clip: a sticky thead in a table with border-spacing (#619)', () => {
     const th = doc.querySelector('th').getBoundingClientRect()
     // The header's top-left corner: 3.10.1 showed the row behind it there.
     expect(near(at(th.left + 3, th.top + 3), HEAD), `header corner: ${at(th.left + 3, th.top + 3)}`).toBe(true)
+    // Its other corner, and the spacing left of it: WebKit's rect of the thead holds the
+    // spacing, and the header was drawn that far left and up.
+    const last = doc.querySelector('th:last-child').getBoundingClientRect()
+    expect(near(at(last.right - 3, last.bottom - 3), HEAD), `header end: ${at(last.right - 3, last.bottom - 3)}`).toBe(true)
+    expect(near(at(th.left - 3, th.top + 15), HEAD), `spacing: ${at(th.left - 3, th.top + 15)}`).toBe(false)
     // A body row under the header, near its bottom edge: 3.10.1 drew the next row or a gap there.
     const box = doc.getElementById('box').getBoundingClientRect()
     const tr = [...doc.querySelectorAll('tbody tr')].find((row) => row.getBoundingClientRect().top > th.bottom + 4 && row.getBoundingClientRect().bottom < box.bottom)
@@ -129,6 +134,9 @@ describe('clip: a sticky thead in a table with border-spacing (#619)', () => {
     expect(near(at(th.left + 3, th.top + 3), HEAD), 'header corner').toBe(true)
     // Left of the first cell, in the table's spacing.
     expect(near(at(th.left - 3, th.top + 15), [200, 0, 0]), `spacing: ${at(th.left - 3, th.top + 15)}`).toBe(false)
+    // Between two cells: the block the frozen thead becomes painted it there.
+    expect(near(at(th.right + 3, th.top + 15), [200, 0, 0]), `between cells: ${at(th.right + 3, th.top + 15)}`).toBe(false)
+    expect(near(at(th.right - 3, th.bottom - 3), HEAD), 'cell kept').toBe(true)
   })
 })
 

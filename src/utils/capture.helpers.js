@@ -341,12 +341,27 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     // A row or row group made absolute is a block, and the anonymous table around its cells
     // spaces them by the border-spacing it inherits: it was drawn that far right and down
     // (#619). The box takes the spacing back on each side, and a background of its own is
-    // cut back to where the cells are.
+    // cut back to the cells.
     if (tableRow && cs.borderCollapse === 'separate') {
       const [sx, sy = sx] = cs.borderSpacing.split(' ').map(parseFloat)
-      left -= sx; top -= sy; w += 2 * sx; h += 2 * sy
+      // WebKit's rect of a row group already holds the spacing around its cells, and that of
+      // a row the spacing beside them, where Chromium's and Firefox's start at the first
+      // cell: there the header was drawn the spacing too far left and up. So the box grows
+      // by what its rect lacks, read from the first cell.
+      const cell = orig.querySelector('td, th')
+      const cr = cell ? windowRect(cell, zoom) : r
+      const lacks = (gap, s) => s - Math.min(Math.max(gap / zoom, 0), s)
+      const ex = lacks(Math.min(cr.left - r.left, r.left + r.width - cr.left - cr.width), sx)
+      const ey = lacks(cr.top - r.top, sy)
+      left -= ex; top -= ey; w += 2 * ex; h += 2 * ey
       if (cs.backgroundImage !== 'none' || !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor)) {
-        cloneEl.style.clipPath = `inset(${sy}px ${sx}px)`
+        // The page paints it behind each cell and not in the spacing between them.
+        let d = ''
+        for (const c of orig.querySelectorAll('td, th')) {
+          const b = windowRect(c, zoom)
+          d += `M${(b.left - r.left) / zoom + ex} ${(b.top - r.top) / zoom + ey}h${b.width / zoom}v${b.height / zoom}h${-b.width / zoom}z`
+        }
+        cloneEl.style.clipPath = `path('${d}')`
       }
     }
     // System fonts and emoji cannot be embedded and drift ~1-2px in the SVG image, so a box
