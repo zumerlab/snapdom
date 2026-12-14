@@ -68,7 +68,7 @@
 <section>
   <h2 id="install">Install</h2>
   <pre><code>npm install @zumer/snapdom @zumer/snapdom-pdf</code></pre>
-  <p>Requires SnapDOM 3.8.3 or newer within 3.x. <a href="https://github.com/zumerlab/snapdom/tree/main/packages/pdf">Source and MIT license</a>. Without a bundler, map both packages in an import map and
+  <p>Requires SnapDOM 3.8.3 or newer within 3.x. <a href="https://github.com/zumerlab/snapdom-pdf">Source and MIT license</a>. Without a bundler, map both packages in an import map and
   serve the whole <code>@zumer/snapdom-pdf</code> folder, because its <code>index.js</code> imports
   files from <code>src/</code>.</p>
   <pre><code>&lt;script type="importmap"&gt;
@@ -330,7 +330,7 @@ const blob = await shot.toPdf({ page: 'a4', download: 'report.pdf' })</code></pr
   the capture's <code>result.warnings</code> as <code>image-fallback</code>.
   <a href="../../how-to/pdf-cross-origin-images/">Export a PDF with cross-origin images</a> explains
   the fix.</p>
-  <p>If the PDF does not match the page, <a href="https://github.com/zumerlab/snapdom/issues">report a small example</a> with the capture options, browser and warning codes.</p>
+  <p>If the PDF does not match the page, <a href="https://github.com/zumerlab/snapdom-pdf/issues">report a small example</a> with the capture options, browser and warning codes.</p>
 </section>
 
 <section>

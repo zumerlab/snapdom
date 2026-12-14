@@ -403,7 +403,7 @@ For global registration, use `snapdom.plugins(plugin, ...)`. Definitions may be 
 | `videoExport()` | `toMp4()` → Blob | fps 10, duration 2000 ms, frames overrides duration |
 | `stream()`, `streamExport()` | `stream(element, options)` → `{ canvas, ready, stats, stop() }`, a live canvas that repaints only the boxes that changed; `streamExport()` adds `toStream()` to a capture result | onFrame(frame), fps (default: every animation frame), patches true, animations true; every capture option applies |
 
-PDF and Vector are MIT source in packages/pdf and packages/vector, published on npm as @zumer/snapdom-pdf and @zumer/snapdom-vector; both require SnapDOM 3.4.0 or newer. PDF returns a Blob; downloading is an explicit export option.
+PDF and Vector are MIT, each in its own repository (https://github.com/zumerlab/snapdom-pdf and https://github.com/zumerlab/snapdom-vector), published on npm as @zumer/snapdom-pdf and @zumer/snapdom-vector; both require SnapDOM 3.8.3 or newer. PDF returns a Blob; downloading is an explicit export option.
 
 Stream is its own package, `@zumer/snapdom-stream` (packages/stream); its patches are pixel-exact on SnapDOM 3.4.0 or newer. `streamTexture(gl)` uploads only the changed rectangles to a WebGL2 texture and `recordCanvas(canvas)` records a stream. See the Stream section below; the reference is its page: https://snapdom.dev/plugins/stream/.
 
@@ -736,7 +736,7 @@ An agent or test harness can use SnapSurf to reach a state, SnapEye to inspect a
 
 ## PDF and Vector exports
 
-Both exporters live in the SnapDOM monorepo: packages/pdf and packages/vector. Vector includes its internal SVD dependency in packages/vector/svd. @zumer/snapdom-pdf and @zumer/snapdom-vector 1.0.0 are published on npm and available through npm-backed CDNs.
+Each exporter has its own repository, where its issues are tracked: https://github.com/zumerlab/snapdom-pdf and https://github.com/zumerlab/snapdom-vector. Vector includes its internal SVD dependency in svd/. @zumer/snapdom-pdf and @zumer/snapdom-vector are published on npm and available through npm-backed CDNs.
 
 PDF usage:
 

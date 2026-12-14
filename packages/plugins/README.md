@@ -557,7 +557,7 @@ npm run release -w packages/plugins
 npm run publish:plugins
 ```
 
-`bump` asks for the next version, commits and tags it, and writes the changelog; it needs a clean working tree, and `bump:dry` previews it. `release` commits the version, the lockfile and the changelog, then pushes. `publish:plugins` runs the packaging check (`scripts/check-pack.mjs`) and publishes only `@zumer/snapdom-plugins` under `latest`. PDF, Vector and Stream release the same way from `packages/pdf`, `packages/vector` and `packages/stream`, with `publish:pdf`, `publish:vector` and `publish:stream`.
+`bump` asks for the next version, commits and tags it, and writes the changelog; it needs a clean working tree, and `bump:dry` previews it. `release` commits the version, the lockfile and the changelog, then pushes. `publish:plugins` runs the packaging check (`scripts/check-pack.mjs`) and publishes only `@zumer/snapdom-plugins` under `latest`. Stream releases the same way from `packages/stream`, with `publish:stream`. PDF and Vector release from their own repositories, [zumerlab/snapdom-pdf](https://github.com/zumerlab/snapdom-pdf) and [zumerlab/snapdom-vector](https://github.com/zumerlab/snapdom-vector).
 
 ## Migrating from 4.x
 

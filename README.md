@@ -101,8 +101,8 @@ Image, HTML and context exports use the captured state. GIF and video plugins re
 
 Products, each with its own landing page and reference:
 
-- [PDF](https://snapdom.dev/plugins/pdf/): a searchable, paginated PDF export with selectable text, links and optional form fields.
-- [Vector](https://snapdom.dev/plugins/vector/): editable SVG and Figma clipboard export.
+- [PDF](https://snapdom.dev/plugins/pdf/): a searchable, paginated PDF export with selectable text, links and optional form fields. Source: [zumerlab/snapdom-pdf](https://github.com/zumerlab/snapdom-pdf).
+- [Vector](https://snapdom.dev/plugins/vector/): editable SVG and Figma clipboard export. Source: [zumerlab/snapdom-vector](https://github.com/zumerlab/snapdom-vector).
 - [Stream](https://snapdom.dev/plugins/stream/): a live element as a canvas that repaints only what changed, for WebGL textures and video overlays.
 
 Toolbox: the [twelve smaller plugins](https://snapdom.dev/plugins/) are `redact-inputs`, `timestamp-overlay`, `replace-text`, `filter`, `color-tint`, `html-export`, `ascii-export`, `jxl`, `gif-export`, `video-export`, `context-export` and `agent-map`.
@@ -136,7 +136,7 @@ npm i @zumer/snapdom@latest @zumer/snapdom-plugins@latest
 npm i @zumer/snapdom-pdf@latest   # or @zumer/snapdom-vector, @zumer/snapdom-stream
 ```
 
-The toolbox requires SnapDOM 3.9.0 or newer within 3.x, Stream 3.4.0, PDF and Vector 3.8.3. `@zumer/snapdom-plugins` 5.x is the toolbox of twelve smaller plugins; PDF, Vector and Stream are their own packages. All MIT, with sources under `packages/`.
+The toolbox requires SnapDOM 3.9.0 or newer within 3.x, Stream 3.4.0, PDF and Vector 3.8.3. `@zumer/snapdom-plugins` 5.x is the toolbox of twelve smaller plugins; PDF, Vector and Stream are their own packages. All MIT. The toolbox and Stream live under `packages/`; PDF and Vector have their own repositories, [snapdom-pdf](https://github.com/zumerlab/snapdom-pdf) and [snapdom-vector](https://github.com/zumerlab/snapdom-vector), each with its own issues.
 
 Or load it in a browser:
 
@@ -288,7 +288,7 @@ const svg = await artwork.toVector();
 copyButton.addEventListener('click', () => artwork.toFigma());
 ```
 
-Pass PDF capture settings to `pdf()` and paper, margin and download settings to `toPdf()`. `toFigma()` returns `Promise<void>` and needs the async clipboard API on HTTPS or localhost, called from a user action. Vector requires a connected source element; unsupported paint is diagnosed by the engine. See the [PDF options](packages/pdf/README.md) and the [Vector contract](packages/vector/CONTRACT.md).
+Pass PDF capture settings to `pdf()` and paper, margin and download settings to `toPdf()`. `toFigma()` returns `Promise<void>` and needs the async clipboard API on HTTPS or localhost, called from a user action. Vector requires a connected source element; unsupported paint is diagnosed by the engine. See the [PDF options](https://github.com/zumerlab/snapdom-pdf#readme) and the [Vector README](https://github.com/zumerlab/snapdom-vector#readme).
 
 ### Capture HTML strings
 

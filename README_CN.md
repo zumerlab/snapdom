@@ -91,8 +91,8 @@ await result.download({ format: 'jpg', filename: 'card' });
 | 将捕获结果用于纹理、覆盖层或过渡效果 | Canvas 与捕获几何信息 | 核心引擎 |
 | 保存页面片段，供以后展示 | 包含捕获样式和字体的 HTML | [`html-export`](packages/plugins/README.md#html-export) 插件 |
 | 为智能体或日志提供页面内容 | 文本/JSON 上下文，或附带元素映射的图片 | [`context-export`](packages/plugins/README.md#context-export) / [`agent-map`](packages/plugins/README.md#agent-map) 插件 |
-| 下载文档或录制变化中的内容 | 可搜索、可分页的 PDF、动画 GIF 或浏览器编码的视频 | [`pdf`](packages/pdf/README.md) / [`gif-export`](packages/plugins/README.md#gif-export) / [`video-export`](packages/plugins/README.md#video-export) 插件 |
-| 导出可编辑图形或复制到 Figma | 原生 SVG 形状与文本，或 Figma 剪贴板数据 | [`vector`](packages/vector/README.md) 插件 |
+| 下载文档或录制变化中的内容 | 可搜索、可分页的 PDF、动画 GIF 或浏览器编码的视频 | [`pdf`](https://github.com/zumerlab/snapdom-pdf#readme) / [`gif-export`](packages/plugins/README.md#gif-export) / [`video-export`](packages/plugins/README.md#video-export) 插件 |
+| 导出可编辑图形或复制到 Figma | 原生 SVG 形状与文本，或 Figma 剪贴板数据 | [`vector`](https://github.com/zumerlab/snapdom-vector#readme) 插件 |
 
 图片、HTML 和上下文导出使用捕获时保存的状态。GIF 和视频插件则在一段时间内持续捕获当前元素。
 
@@ -116,7 +116,7 @@ await result.download({ format: 'jpg', filename: 'card' });
 npm i @zumer/snapdom@latest @zumer/snapdom-plugins@latest
 ```
 
-工具箱要求 SnapDOM 3.9.0 或更高的 3.x 版本，Stream 要求 3.4.0，PDF 和 Vector 要求 3.8.3。`@zumer/snapdom-plugins` 5.x 是包含十一个小插件的工具箱；PDF、Vector 和 Stream 是独立的包：`@zumer/snapdom-pdf`、`@zumer/snapdom-vector` 和 `@zumer/snapdom-stream`。全部采用 MIT 许可证，源码位于 `packages/`。
+工具箱要求 SnapDOM 3.9.0 或更高的 3.x 版本，Stream 要求 3.4.0，PDF 和 Vector 要求 3.8.3。`@zumer/snapdom-plugins` 5.x 是包含十一个小插件的工具箱；PDF、Vector 和 Stream 是独立的包：`@zumer/snapdom-pdf`、`@zumer/snapdom-vector` 和 `@zumer/snapdom-stream`。全部采用 MIT 许可证。工具箱和 Stream 的源码位于 `packages/`；PDF 和 Vector 有各自的仓库：[snapdom-pdf](https://github.com/zumerlab/snapdom-pdf) 和 [snapdom-vector](https://github.com/zumerlab/snapdom-vector)，问题反馈也在各自的仓库。
 
 也可以在浏览器中加载：
 
@@ -268,7 +268,7 @@ const svg = await artwork.toVector();
 copyButton.addEventListener('click', () => artwork.toFigma());
 ```
 
-PDF 的捕获设置传给 `pdf()`，纸张、边距和下载设置传给 `toPdf()`。`toFigma()` 返回 `Promise<void>`，必须在 HTTPS 或 localhost 页面中由用户操作触发，并需要异步剪贴板 API。Vector 需要源元素保持连接；不支持的绘制效果会由引擎诊断。详见 [PDF 选项](packages/pdf/README.md)和 [Vector 契约](packages/vector/CONTRACT.md)。
+PDF 的捕获设置传给 `pdf()`，纸张、边距和下载设置传给 `toPdf()`。`toFigma()` 返回 `Promise<void>`，必须在 HTTPS 或 localhost 页面中由用户操作触发，并需要异步剪贴板 API。Vector 需要源元素保持连接；不支持的绘制效果会由引擎诊断。详见 [PDF 选项](https://github.com/zumerlab/snapdom-pdf#readme)和 [Vector 说明](https://github.com/zumerlab/snapdom-vector#readme)。
 
 ### 捕获 HTML 字符串
 

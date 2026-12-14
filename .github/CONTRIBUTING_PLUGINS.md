@@ -54,7 +54,7 @@ Then open a PR to list it in the [Plugin Directory](https://snapdom.dev/plugins.
 
 ## How plugins are distributed
 
-The official toolbox ships as `@zumer/snapdom-plugins` from `packages/plugins/` in this repository; PDF, Vector and Stream ship as `@zumer/snapdom-pdf`, `@zumer/snapdom-vector` and `@zumer/snapdom-stream` from `packages/pdf/`, `packages/vector/` and `packages/stream/`.
+The official toolbox ships as `@zumer/snapdom-plugins` from `packages/plugins/` in this repository; Stream ships as `@zumer/snapdom-stream` from `packages/stream/`. PDF and Vector ship as `@zumer/snapdom-pdf` and `@zumer/snapdom-vector` from their own repositories, [zumerlab/snapdom-pdf](https://github.com/zumerlab/snapdom-pdf) and [zumerlab/snapdom-vector](https://github.com/zumerlab/snapdom-vector): their issues and pull requests go there.
 
 Community plugins use the npm name `snapdom-plugin-[name]` and are maintained in their own repositories.
 
