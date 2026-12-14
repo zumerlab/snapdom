@@ -1,7 +1,7 @@
 {
   "_comment": "Measured values for test/verify-vector.mjs. Regenerate with `node test/verify-vector.mjs --update`. The diff thresholds are NOT invented: `diffLimit` is the measured `diffMean` with 40% + 0.6 of headroom, `diffBadLimit` the measured `diffBad` with 100% + 0.004, `diffTileLimit` the measured `diffTile` with 35% + 2, and `msLimit` is 2.5× the measured median (floor +5ms). Measured on the provenance machine over repeated quiet runs: diffMean, diffBad, diffTile, nodes, nodeRatio, grades and svgBytes are BIT-IDENTICAL run to run (sd = 0.000000 over 5 runs), so their headroom is not absorbing local noise — it is cross-machine font rasterisation, and nothing else. `ms` is the only metric that moves: sd ≤0.3ms quiet, and ×1.0–1.14 with the raster suite‘s own Chromium running alongside, which is why 2.5× is generous and the previous +30ms floor was not a threshold at all (it let a 7× regression on a 4ms fixture pass in silence). `diffTile` is the worst 32×32px tile and exists because `diffMean` is a whole-box average that divides local damage by the whole picture; neither one caught CONIC_WEDGES 128→12, `svgBytes` did. `codes` is the exact set of diagnostic codes the capture emitted: a code appearing or disappearing fails the suite until a human accepts it with --update, because a new code is a new degradation and a vanished one is a claim that something got better. `why` is the only field here a human writes; --update carries it over instead of overwriting it. See `_provenance` for where these numbers were taken — a threshold without provenance is noise a year from now.",
   "_provenance": {
-    "generatedAt": "2026-11-22T01:18:51.291Z",
+    "generatedAt": "2026-12-14T19:58:13.525Z",
     "os": "Darwin 27.0.0 arm64",
     "cpu": "Apple M5 × 10",
     "memoryGb": 24,
@@ -113,37 +113,37 @@
       "why": "Was 8.509 and the worst case in the suite, with emit.svg.blend-isolated-by-clip (severity C): the clip group isolated the blobs from .glass's own background and they composited against nothing. Since 2026-08-13 the node's own paint moves INSIDE the clip group when a descendant blends (emit.svg.blend-backdrop-in-clip), with the outer box-shadow cast by a shadow-only silhouette before the group: 8.509 -> 5.248, diffBad 0.222 -> 0.087. What remains is the backdrop-filter panel (snapdom's pre-composed copy carries the texture but not the blobs, an upstream limit) and glyph edges."
     },
     "challenges/fx-grid": {
-      "nodes": 62,
+      "nodes": 54,
       "domElements": 36,
-      "nodeRatio": 1.7222,
+      "nodeRatio": 1.5,
       "grades": {
-        "A": 49,
-        "E": 13
+        "A": 42,
+        "E": 12
       },
-      "diffMean": 1.907,
-      "diffBad": 0.02761,
+      "diffMean": 1.923,
+      "diffBad": 0.02656,
       "diffTile": 12.35,
-      "ms": 8,
-      "svgBytes": 30075,
+      "ms": 6,
+      "svgBytes": 26188,
       "codes": [
         "B4.anonymous-block",
+        "B4.clone-frost-husk",
         "B4.geometry-from-layout",
         "capture.root-paint-restored",
         "collect.text",
         "collect.text-family-system",
         "emit.svg.clip-inset-unknown",
         "emit.svg.filter-not-imported",
-        "emit.svg.shadow-no-silhouette",
         "emit.svg.shadow-spread-morphology",
         "emit.svg.text-length-viewer-width",
         "emit.svg.text-per-line",
         "emit.svg.text-unbboxed",
         "text.tracking-may-be-ignored"
       ],
-      "diffLimit": 3.27,
-      "diffBadLimit": 0.05922,
+      "diffLimit": 3.292,
+      "diffBadLimit": 0.05712,
       "diffTileLimit": 18.67,
-      "msLimit": 20
+      "msLimit": 15
     },
     "challenges/fx-img": {
       "nodes": 20,
@@ -698,7 +698,5 @@
       "why": "vector/fx-font entro al corpus: el fixture del font collector, todo texto a 14.5px con parrafo justificado, diffMean 8.62 — el mas alto de la suite y medido en una pagina de render SIN hojas de estilo, donde solo renderiza bien porque los bytes de la fuente viajan en el SVG. Los 19 casos previos quedaron bit-identicos (2.659); el promedio subio solo porque el conjunto crecio con un caso deliberadamente dificil.",
       "escapeHatch": "Si el corpus sube de nuevo SIN que cambie el conjunto de casos, eso si es una regresion: mirar los diffMean por caso contra este registro."
     }
-  ],
-  "_corpusDiffMean": 1.7676,
-  "_corpusDiffCases": 20
+  ]
 }

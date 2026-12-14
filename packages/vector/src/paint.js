@@ -619,6 +619,24 @@ function isClipHusk (el) {
 }
 
 /**
+ * `insertFrost` (snapdom/src/modules/backdropFilter.js): the layer that emulates a
+ * `backdrop-filter`, a copy of the page under `filter` inside a classless div clipped to
+ * the element's box. Since snapdom 3.9 that copy is trimmed like a clip window is
+ * (`trimCopy`), so it holds husks of its own. A husk in there stands for a part of the
+ * COPY the filter cannot reach: the content it copies is in the clone at its own place.
+ * MEASURED on `demo/challenges.html#fx-grid` against snapdom 3.10.1: two of them left as
+ * `B4.clone-clip-husk`, graded O, "cannot be recovered", in an export that lost nothing.
+ */
+function isInFrostCopy (el, rootEl) {
+  for (let p = el.parentElement; p && p !== rootEl; p = p.parentElement) {
+    const s = p.style
+    if (p.tagName === 'DIV' && !p.className && s && s.zIndex === '-2' &&
+      s.position === 'absolute' && s.overflow === 'hidden' && s.borderRadius === 'inherit') return true
+  }
+  return false
+}
+
+/**
  * `wrapScrolledClone` (snapdom/src/core/prepare.js): the inner div that carries
  * `translate(-scrollX, -scrollY)` so a scrolled container shows what it showed live.
  * It is not an element of the page, but it positions every child it holds, so it is
@@ -654,13 +672,14 @@ function isInlineDefsContainer (el) {
 
 /**
  * @param {Element} el
- * @returns {'exclusion-spacer'|'clip-husk'|'scroll-wrapper'|'defs-container'|null}
+ * @param {Element} rootEl - the clone root, where the search for a frost layer stops
+ * @returns {'exclusion-spacer'|'clip-husk'|'frost-husk'|'scroll-wrapper'|'defs-container'|null}
  */
-function cloneArtifactOf (el) {
+function cloneArtifactOf (el, rootEl) {
   if (typeof el.hasAttribute !== 'function' || !el.style) return null
   if (isExclusionSpacer(el)) return 'exclusion-spacer'
   if (isScrollWrapper(el)) return 'scroll-wrapper'
-  if (isClipHusk(el)) return 'clip-husk'
+  if (isClipHusk(el)) return isInFrostCopy(el, rootEl) ? 'frost-husk' : 'clip-husk'
   if (isInlineDefsContainer(el)) return 'defs-container'
   return null
 }
@@ -2733,7 +2752,19 @@ function walk (el, st, frameCtx) {
   // Artifacts of the clone: nodes snapdom added that the page never had. Each one
   // leaves under its own diagnostic code — a node that vanishes without a reason is
   // the failure mode this engine exists to avoid.
-  const artifact = isRoot ? null : cloneArtifactOf(el)
+  const artifact = isRoot ? null : cloneArtifactOf(el, st.rootEl)
+  if (artifact === 'frost-husk') {
+    pushDiag(st, {
+      code: 'B4.clone-frost-husk',
+      severity: 'info',
+      path,
+      note: "snapdom's backdrop-filter emulation trimmed its copy of the page here: this part " +
+        'lies beyond what the filter can reach through the element\'s box. It paints nothing ' +
+        'and the content it copies is exported at its own place, so it is pruned rather than ' +
+        'emitted as an empty node',
+    })
+    return null
+  }
   if (artifact === 'exclusion-spacer') {
     pushDiag(st, {
       code: 'B4.clone-exclusion-spacer',
