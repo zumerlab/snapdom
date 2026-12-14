@@ -103,6 +103,13 @@ export default defineConfig({
   resolve: {
     alias: { '@zumer/snapdom': new URL('./src/index.js', import.meta.url).pathname },
   },
+  // @zumer/snapdom-pdf comes from npm (its repository is zumerlab/snapdom-pdf) and imports the
+  // core by name as well. Left to the dep optimizer it was pre-bundled WITH a copy of src/
+  // inside it (2026-12-14: .vite/deps/@zumer_snapdom-pdf.js held the core), a second module
+  // instance that also outlives every later edit to src/. Excluded, its files are served as
+  // they are and the alias above hands them this checkout's core. A published plugin a test
+  // imports goes in this list.
+  optimizeDeps: { exclude: ['@zumer/snapdom-pdf'] },
   plugins: [sameOriginRedirect],
   test: {
     // Three engines at the default parallelism ran eighteen pages on a 10-core machine, and
@@ -140,7 +147,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.js'],
-      // vitest 4 matches the include against nested paths too: packages/pdf/src/...
+      // vitest 4 matches the include against nested paths too: packages/stream/src/...
       exclude: ['packages/**'],
     },
   },

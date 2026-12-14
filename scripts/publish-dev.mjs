@@ -12,15 +12,14 @@
  *   npm run publish:dev -- 3.1.0      3.1.0-dev.0, when the next release is a minor
  *   npm run publish:dev -- --dry-run  everything except the upload
  *   npm run publish:dev -- --package plugins   the same for packages/plugins (5.0.1-dev.0);
- *                                     pdf, vector and stream likewise
+ *                                     stream likewise
  *
  * The `canvas` dist-tag (3.x-canvas.n, the html-in-canvas engine compiled in behind a flag)
  * is history: the engine ships in every build since Chrome 157 exposes the API unflagged.
  *
  * It refuses uncommitted changes, since the tarball would not be the commit it reports (a dry
  * run skips that check), and it runs scripts/check-pack.mjs first, so a dev build cannot ship a package whose
- * entrypoints or types are broken. That check packs the four plugin packages too; the pdf and
- * vector suites that publish:pdf and publish:vector run are left to the release.
+ * entrypoints or types are broken. That check packs the two plugin packages too.
  */
 
 import { execFileSync } from 'node:child_process'

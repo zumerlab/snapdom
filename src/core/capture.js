@@ -114,7 +114,7 @@ export async function captureDOM(element, options, session = createCaptureSessio
   // removal out of the style epoch, exactly as for the helpers this module creates
   // (changes.js isOwnedNode). Unmarked, every such export cost the NEXT capture of anything a
   // full re-snapshot: measured on a 4,512-element table, toCanvas 40ms -> 173ms after one
-  // empty <div> was appended and removed. Reader: packages/vector/src/adapters/snapdom.js.
+  // empty <div> was appended and removed. Reader: src/adapters/snapdom.js of zumerlab/snapdom-vector.
   options.__ownNode = markInternalNode
   session.resolveNodeHooks = collectResolveNodeHooks(options)
   // ONE context per capture: hooks get the normalized option bag itself, so a "mutate ctx in

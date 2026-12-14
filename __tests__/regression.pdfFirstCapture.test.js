@@ -20,7 +20,7 @@ import { afterEach, expect, it } from 'vitest'
 import { commands } from 'vitest/browser'
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/build/pdf.mjs'
 import { snapdom } from '../src/index.js'
-import { pdf } from '../packages/pdf/src/index.js'
+import { pdf } from '@zumer/snapdom-pdf'
 
 GlobalWorkerOptions.workerSrc = new URL('../node_modules/pdfjs-dist/build/pdf.worker.mjs', import.meta.url).href
 

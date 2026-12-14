@@ -12,9 +12,26 @@ import { fileURLToPath } from 'node:url'
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const DOCS = join(ROOT, 'docs')
 const DIST = join(ROOT, 'dist')
-// packages/<dir> publishes @zumer/snapdom-<dir>; its exports map names the public entries.
-const PACKAGES = Object.fromEntries(['plugins', 'pdf', 'vector', 'stream'].map((dir) =>
-  [dir, JSON.parse(readFileSync(join(ROOT, 'packages', dir, 'package.json'), 'utf8')).exports]))
+// Where each package the site imports from a CDN lives locally: the toolbox and Stream under
+// packages/, PDF and Vector in their sibling clones (zumerlab/snapdom-pdf, zumerlab/snapdom-vector).
+// One with no clone, or whose root entry is not built, keeps its CDN URL: the page then runs
+// the published version of it against the local core.
+const PACKAGE_DIRS = {
+  plugins: join(ROOT, 'packages', 'plugins'),
+  stream: join(ROOT, 'packages', 'stream'),
+  pdf: join(ROOT, '..', 'snapdom-pdf'),
+  vector: join(ROOT, '..', 'snapdom-vector')
+}
+// An exports entry is a path or a map of conditions; a browser takes `import`.
+const exportTarget = (entry) => typeof entry === 'string' ? entry : entry?.import ?? entry?.default
+const PACKAGES = {}
+for (const [dir, base] of Object.entries(PACKAGE_DIRS)) {
+  const manifest = join(base, 'package.json')
+  const exported = existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')).exports : null
+  const root = exported && exportTarget(exported['.'])
+  if (root && existsSync(join(base, root))) PACKAGES[dir] = { base, exports: exported }
+  else console.warn(`@zumer/snapdom-${dir}: ${exported ? `${root} is not built in ${base}` : `no checkout at ${base}`}, served from the CDN`)
+}
 const PORT = Number(process.env.PORT) || 4180
 
 if (!existsSync(join(DIST, 'snapdom.mjs'))) {
@@ -33,7 +50,7 @@ const MIME = {
 }
 
 const CDN = /https:\/\/unpkg\.com\/@zumer\/snapdom(@[^/]+)?\/dist\//g
-const PKG_CDN = /https:\/\/(?:esm\.sh|unpkg\.com)\/@zumer\/snapdom-(plugins|pdf|vector|stream)(?:@[^/'"`\s?]+)?(?=\/|['"`?]|$)/g
+const PKG_CDN = new RegExp(`https://(?:esm\\.sh|unpkg\\.com)/@zumer/snapdom-(${Object.keys(PACKAGES).join('|')})(?:@[^/'"\`\\s?]+)?(?=/|['"\`?]|$)`, 'g')
 const rewriteJs = (s) => s.replace(CDN, '/__dist/').replace(PKG_CDN, '/__pkg/$1')
 const rewritePackageJs = (s) => rewriteJs(s).replace(/(['"])@zumer\/snapdom(?:\/plugins)?\1/g, '$1/__dist/snapdom.mjs$1')
 const rewriteHtml = (s) => s.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, rewriteJs)
@@ -46,13 +63,13 @@ function localFile(base, path) {
 function packageFile(path) {
   const [dir, ...rest] = path.slice('/__pkg/'.length).split('/')
   const entry = rest.join('/')
-  if (!PACKAGES[dir]) return null
+  const pkg = PACKAGES[dir]
+  if (!pkg) return null
   // Public extensionless entries follow package exports; relative helper imports may request
-  // relative .js modules, including a source tree. Neither route can escape the package directory.
-  const exported = PACKAGES[dir][entry ? `./${entry}` : '.']
-  const name = typeof exported === 'string' ? exported.slice(2) : entry
-  if (!name.endsWith('.js')) return null
-  return localFile(join(ROOT, 'packages', dir), `/${name}`)
+  // relative modules, including a source tree. Neither route can escape the package directory.
+  const name = exportTarget(pkg.exports[entry ? `./${entry}` : '.'])?.slice(2) ?? entry
+  if (!/\.m?js$/.test(name)) return null
+  return localFile(pkg.base, `/${name}`)
 }
 
 createServer((req, res) => {

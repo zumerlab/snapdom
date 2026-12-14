@@ -11,7 +11,7 @@
  * name a slot `session`: _resolveCtx (styles.js) tells a styles ctx from a pass by that key.
  *
  * `context.__session` aliases a full capture's session (captureDOM); nothing in src reads it.
- * Readers: packages/vector/src/adapters/snapdom.js and __tests__/core.capture.fast.test.js.
+ * Readers: src/adapters/snapdom.js of zumerlab/snapdom-vector and __tests__/core.capture.fast.test.js.
  * @module session
  */
 

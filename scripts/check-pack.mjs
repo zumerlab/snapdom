@@ -54,8 +54,6 @@ const sources = (dir, sub) => readdirSync(join(ROOT, 'packages', dir, sub), { re
   .filter((p) => p.endsWith('.js')).map((p) => `package/${sub}/${p}`)
 const PACKAGES = {
   plugins: ['package/capture-frames.js', 'package/privacy-policy.js', 'package/redact-clone.js'],
-  pdf: ['package/src/mega/README.md', 'package/dist/snapdom-pdf.mjs', ...sources('pdf', 'src')],
-  vector: ['package/CONTRACT.md', 'package/index.js'],
   stream: ['package/dist/snapdom-stream.mjs', ...sources('stream', 'src')],
 }
 let failures = 0
@@ -103,7 +101,8 @@ try {
   if (Object.hasOwn(packedPkg.exports || {}, './preCache')) fail('removed /preCache subpath is still exported')
   else pass('removed /preCache subpath is not exported')
   cpSync(join(work, 'package'), join(consumer, 'node_modules', '@zumer', 'snapdom'), { recursive: true })
-  // The official plugins ship as four packages. Source aliases in vitest/tsconfig cannot prove
+  // The toolbox and stream ship from packages/ (pdf and vector have their own repositories and
+  // their own copy of this check). Source aliases in vitest/tsconfig cannot prove
   // that their published entrypoints resolve against the packed v3 core, so each is packed too.
   const packed = await Promise.all(Object.entries(PACKAGES).map(async ([dir, shipped]) => {
     const packDir = join(work, dir)
@@ -112,12 +111,10 @@ try {
     const tgz = join(packDir, out.trim().split('\n').pop().trim())
     run('tar', ['-xzf', tgz, '-C', packDir])
     const pkg = JSON.parse(readFileSync(join(packDir, 'package', 'package.json'), 'utf8'))
-    // Vector exports one built file through conditions, and its own manifest.
-    const entries = Object.entries(pkg.exports).filter(([key]) => key !== './package.json')
+    const entries = Object.entries(pkg.exports)
     const required = [
       'package/package.json', 'package/README.md', 'package/LICENSE', 'package/CHANGELOG.md',
-      ...entries.flatMap(([, path]) => (typeof path === 'string' ? [path, path.replace(/\.js$/, '.d.ts')] : [path.import, path.types])
-        .map((p) => 'package/' + p.slice(2))),
+      ...entries.flatMap(([, path]) => [path, path.replace(/\.js$/, '.d.ts')].map((p) => 'package/' + p.slice(2))),
       ...shipped,
     ]
     const listed = run('tar', ['-tzf', tgz]).split('\n').map((s) => s.trim()).filter(Boolean)
@@ -143,7 +140,7 @@ try {
   // Install the actual tarballs offline: this also catches incompatible peer dependencies.
   writeFileSync(join(consumer, 'package.json'), JSON.stringify({ name: 'consumer', version: '1.0.0', type: 'module', private: true }))
   run('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', tgz, ...packed.map((p) => p.tgz)], { cwd: consumer })
-  pass('the four plugin packages install with the packed v3 core')
+  pass('the two plugin packages install with the packed v3 core')
   // A copied template must install outside the workspace. Relative dev dependencies
   // can pass every monorepo check while pointing at an unrelated consumer directory.
   const template = join(work, 'independent-template')
@@ -254,7 +251,7 @@ jxl({ helpers: true })
     // Every subpath export must be its package barrel's own object, and every plugin factory
     // must register. The helpers (a stream, its WebGL texture and recorder, the overlay
     // templates, the ASCII converter) are not factories: they take an element or a canvas and
-    // need a DOM, so they are only checked for identity. pdf and vector also export default.
+    // need a DOM, so they are only checked for identity.
     // jxl is the one subpath the barrel must NOT re-export: it imports jpegxl, an optional
     // peer, and a bundler resolves a barrel's imports whether or not the app uses them.
     ['official plugins', `(async () => {

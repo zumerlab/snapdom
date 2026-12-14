@@ -5,14 +5,13 @@ import { describe, it, expect } from 'vitest'
 // at module-evaluation time and takes every plugin down with it, so guard against that. The
 // helpers next to a plugin ship through the barrel too: index.d.ts re-exports every subpath
 // whole, so a name it declares has to exist at runtime (asciiStream did not). The exact key
-// set also pins what the 5.0 split moved out: pdf, vector and stream are their own packages.
+// set also pins what the 5.0 split moved out: pdf, vector and stream are their own packages
+// (pdf and vector in their own repositories since 2026-12, each with its packaging check).
 const BARRELS = [
   ['packages/plugins', () => import('../packages/plugins/index.js'), [
     'timestampOverlay', 'asciiExport', 'asciiFromCanvas', 'replaceText', 'filter', 'colorTint',
     'agentMap', 'contextExport', 'htmlExport', 'gifExport', 'videoExport', 'redactInputs',
   ]],
-  ['packages/pdf', () => import('../packages/pdf/index.js'), ['default', 'pdf']],
-  ['packages/vector', () => import('../packages/vector/index.js'), ['default', 'vector']],
   ['packages/stream', () => import('../packages/stream/index.js'), [
     'stream', 'streamExport', 'streamTexture', 'recordCanvas', 'overlayStage', 'scoreboard', 'lowerThird', 'ticker', 'liveBadge',
   ]],

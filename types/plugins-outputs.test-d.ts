@@ -1,6 +1,6 @@
 import { snapdom } from '@zumer/snapdom'
-import { pdf } from '../packages/pdf/index.js'
-import { vector } from '../packages/vector/index.js'
+import { pdf } from '@zumer/snapdom-pdf'
+import { vector } from '@zumer/snapdom-vector'
 import { htmlExport, contextExport, agentMap, asciiExport, gifExport, videoExport } from '../packages/plugins/index.js'
 import type { AgentMapResult, ContextResult } from '../packages/plugins/index.js'
 
