@@ -4,7 +4,7 @@ import {
   hasCounters,
   buildCounterContext,
   resolveCountersInContent,
-  listItemOrdinal
+  listItemOrdinals
 } from '../src/modules/counter.js'
 
 beforeEach(() => {
@@ -300,36 +300,80 @@ describe('multi-counter declarations (whitespace grammar)', () => {
   })
 })
 
-describe('listItemOrdinal', () => {
-  const list = (html) => {
+describe('listItemOrdinals', () => {
+  const mount = (html) => {
     const root = document.createElement('div')
     root.innerHTML = html
     document.body.appendChild(root)
-    return [...root.querySelectorAll('li')]
+    return root
+  }
+  // The numbers the capture of #t must set, in tree order.
+  const numbers = (html) => {
+    const t = mount(html).querySelector('#t')
+    const out = listItemOrdinals(t)
+    return out && [...out.values()]
   }
 
-  it('counts from 1 in a plain list', () => {
-    const [a, b, c] = list('<ol><li>a</li><li>b</li><li>c</li></ol>')
-    expect([a, b, c].map(listItemOrdinal)).toEqual([1, 2, 3])
+  it('numbers a captured item from its list', () => {
+    expect(numbers('<ol><li>a</li><li id="t">b</li><li>c</li></ol>')).toEqual([2])
+    expect(numbers('<ol start="3"><li>a</li><li value="7">b</li><li id="t">c</li></ol>')).toEqual([8])
   })
 
-  it('starts at the list start and continues from an earlier value', () => {
-    const items = list('<ol start="3"><li>a</li><li value="7">b</li><li>c</li></ol>')
-    expect(items.map(listItemOrdinal)).toEqual([3, 7, 8])
+  it('leaves alone what the clone counts to by itself', () => {
+    expect(numbers('<ol><li id="t">a</li><li>b</li></ol>')).toEqual([])
+    expect(numbers('<ol><li><span id="t">a</span></li><li>b</li></ol>')).toEqual([])
   })
 
   it('counts down in a reversed list', () => {
-    expect(list('<ol reversed><li>a</li><li>b</li><li>c</li></ol>').map(listItemOrdinal)).toEqual([3, 2, 1])
-    expect(list('<ol reversed start="10"><li>a</li><li>b</li></ol>').map(listItemOrdinal)).toEqual([10, 9])
+    expect(numbers('<ol reversed><li id="t">a</li><li>b</li><li>c</li></ol>')).toEqual([3])
+    expect(numbers('<ol reversed start="10"><li>a</li><li id="t">b</li></ol>')).toEqual([9])
   })
 
-  it('skips items that are not list items', () => {
-    const [, , c] = list('<ol><li>a</li><li style="display:none">b</li><li>c</li></ol>')
-    expect(listItemOrdinal(c)).toBe(2)
+  it('numbers an item a captured wrapper holds (#615)', () => {
+    expect(numbers('<ol start="3"><li>a</li><li value="7">b</li><div id="t"><li>c</li></div></ol>')).toEqual([8])
+    // Only the first: the rest count on from it in the clone, as on the page.
+    expect(numbers('<ol><li>a</li><div id="t"><li>b</li><li>c</li><li>d</li></div></ol>')).toEqual([2])
+    // An item past an earlier wrapper counts its items too.
+    expect(numbers('<ol><div><li>a</li><li>b</li></div><li id="t">c</li></ol>')).toEqual([3])
+    expect(numbers('<ul><li>a</li><div id="t"><li>b</li></div></ul>')).toEqual([2])
   })
 
-  it('returns null outside a list', () => {
-    const [li] = list('<div><li>a</li></div>')
-    expect(listItemOrdinal(li)).toBeNull()
+  it('sets every wrapped item of a reversed list, which the clone would count up', () => {
+    expect(numbers('<ol reversed><li>a</li><div id="t"><li>b</li><li>c</li></div></ol>')).toEqual([2, 1])
+  })
+
+  it('sets a wrapped item after a value, and counts on from it', () => {
+    const t = mount('<ol><li>a</li><div id="t"><li>b</li><li value="10">c</li><li>d</li></div></ol>').querySelector('#t')
+    const [b, c, d] = t.children
+    const out = listItemOrdinals(t)
+    expect(out.get(b)).toBe(2)
+    // Engines that map value to counter-set leave it on the clone; the others get it set.
+    expect([10, undefined]).toContain(out.get(c))
+    expect(out.has(d)).toBe(false)
+  })
+
+  it('skips nested lists, hidden items and hidden wrappers', () => {
+    expect(numbers('<ol><li>a</li><div id="t"><ol><li>x</li><li>y</li></ol><li>b</li></div></ol>')).toEqual([2])
+    expect(numbers('<ol><li style="display:none">a</li><div style="display:none"><li>b</li></div><li>c</li><div id="t"><li>d</li></div></ol>')).toEqual([2])
+  })
+
+  it('leaves an author counter-set to the clone and counts on from it', () => {
+    expect(numbers('<ol><li>a</li><div id="t"><li style="counter-set: list-item 5">b</li><li>c</li></div></ol>')).toEqual([])
+  })
+
+  it('returns null for a list or for an element in no list', () => {
+    expect(numbers('<div><ol id="t"><li>a</li></ol></div>')).toBeNull()
+    expect(numbers('<div id="t"><li>a</li></div>')).toBeNull()
+  })
+})
+
+describe('list-item in a wrapper (#615)', () => {
+  it('numbers an <li> in a wrapper on from its list', () => {
+    const root = document.createElement('div')
+    root.innerHTML = '<ol start="3"><li>a</li><div><li id="t">b</li></div><li id="u">c</li></ol>'
+    document.body.appendChild(root)
+    const ctx = buildCounterContext(root)
+    expect(ctx.get(root.querySelector('#t'), 'list-item')).toBe(4)
+    expect(ctx.get(root.querySelector('#u'), 'list-item')).toBe(5)
   })
 })

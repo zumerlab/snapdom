@@ -98,33 +98,45 @@ export function counterPairs(decl, dflt) {
 }
 
 /**
- * The number a live list item's marker shows, from its list alone: the `<ol>`'s `start` (or,
- * for `reversed`, the item count), a step per earlier list item, and an earlier `value`.
- * A capture of the item on its own has no list around it, so the marker restarted at 1 (#610).
- * Returns null for an item outside a list, which the page numbers 1 as well.
+ * The numbers a capture of `root` must give its list items. The clone has no list around it,
+ * so an `<li>` whose list lies outside the capture restarted at 1: the root itself (#610) or
+ * one a captured wrapper holds (#615). Counts that list as the page does, wrappers included:
+ * the `<ol>`'s `start` (or, for `reversed`, its item count), a step per item, and an item's
+ * own `counter-set` or `value`. Returns only the `<li>`s at or under `root` whose number the
+ * clone would not reach by counting on its own; null when `root` sits in no list or is one.
  * Pinned by __tests__/module.counter.test.js and __tests__/core.prepare.listItemRoot.test.js.
- * @param {Element} li
- * @returns {number|null}
+ * @param {Element} root
+ * @returns {Map<Element, number>|null}
  */
-export function listItemOrdinal(li) {
-  const list = li?.parentElement
-  if (!list || !/^(OL|UL|MENU)$/.test(list.tagName)) return null
+export function listItemOrdinals(root) {
+  const list = !root.matches('ol,ul,menu') && root.parentElement?.closest('ol,ul,menu')
+  if (!list) return null
   const ordered = list.tagName === 'OL'
   const reversed = ordered && list.hasAttribute('reversed')
-  const isItem = (el) => {
-    if (el.tagName !== 'LI') return false
-    try { return getComputedStyle(el).display === 'list-item' } catch { return true }
-  }
-  const items = Array.prototype.filter.call(list.children, isItem)
   const start = ordered ? parseInt(list.getAttribute('start'), 10) : NaN
-  let n = Number.isFinite(start) ? start : (reversed ? items.length : 1)
-  for (let i = 0; i < items.length; i++) {
-    if (i > 0) n += reversed ? -1 : 1
-    const own = ordered ? parseInt(items[i].getAttribute('value'), 10) : NaN
-    if (Number.isFinite(own)) n = own
-    if (items[i] === li) return n
+  const countAll = reversed && !Number.isFinite(start)
+  const items = []
+  for (const li of list.querySelectorAll('li')) {
+    const inside = root.contains(li)
+    if (!inside && !countAll && (root.compareDocumentPosition(li) & 4)) break
+    if (li.parentElement.closest('ol,ul,menu') !== list) continue
+    const cs = getComputedStyle(li)
+    if (!cs.display.includes('list-item') || li.checkVisibility?.() === false) continue
+    const set = counterPairs(cs.counterSet, 0).find(([name]) => name === 'list-item')
+    items.push([li, set ? set[1] : ordered ? parseInt(li.getAttribute('value'), 10) : NaN, inside, !!set])
   }
-  return null
+  const step = reversed ? -1 : 1
+  let n = Number.isFinite(start) ? start - step : reversed ? items.length + 1 : 0
+  let counted = 0
+  const out = new Map()
+  for (const [li, own, inside, authored] of items) {
+    n = Number.isFinite(own) ? own : n + step
+    if (!inside) continue
+    // An author counter-set rides on the clone; anything else counts on by one there.
+    if (!authored && n !== counted + 1) out.set(li, n)
+    counted = n
+  }
+  return out
 }
 
 /**
@@ -197,7 +209,8 @@ export function buildCounterContext(root) {
     // list-item for LI in OL/UL (start, li[value])
     try {
       if (cs?.display === 'list-item' && isLi(el)) {
-        const p = el.parentElement
+        // Its list, not its parent: an <li> in a wrapper <div> numbers on from its <ol> (#615).
+        const p = el.parentElement?.closest('ol,ul,menu') || el.parentElement
         const previous = p && listOrdinals.get(p)
         const start = p?.tagName === 'OL' ? parseInt(p.getAttribute('start'), 10) : NaN
         let idx = previous === undefined ? (Number.isFinite(start) ? start : 1) : previous + 1

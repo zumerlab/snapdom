@@ -15,7 +15,7 @@ import { inlineAllStyles } from '../modules/styles.js'
 import { sessionWarn } from '../utils/debug.js'
 import { createCaptureSession, createClonePass } from './session.js'
 import { inlinePseudoElements } from '../modules/pseudo.js'
-import { listItemOrdinal } from '../modules/counter.js'
+import { listItemOrdinals } from '../modules/counter.js'
 import { paintClippedText } from '../modules/bgClipText.js'
 import { universeFor } from '../modules/authorStyles.js'
 import { flushStyleInvalidations, invalidateHoverChanges } from './changes.js'
@@ -421,13 +421,18 @@ export async function prepareClone(element, options = {}, session = createCaptur
       const lang = element.closest?.('[lang]')?.getAttribute('lang') ?? element.ownerDocument?.documentElement?.getAttribute('lang')
       if (lang) clone.setAttribute('lang', lang)
     }
-    // And its list: a captured <li> is the only item of no list, so its marker restarted at 1
-    // instead of the number the page shows (#610). Set the list-item counter to it; counter-set
-    // applies after the item's own increment. An author counter-set already rides on the clone.
+    // And its list: a captured <li>, or one a captured wrapper holds, is an item of no list in
+    // the clone, so its marker restarted at 1 instead of the number the page shows (#610, #615).
+    // Set the list-item counter to it; counter-set applies after the item's own increment.
     // Pinned by __tests__/core.prepare.listItemRoot.test.js.
-    if (element.tagName === 'LI' && computed.display === 'list-item' && (computed.counterSet || 'none') === 'none') {
-      const n = listItemOrdinal(element)
-      if (n !== null && n !== 1) clone.style.counterSet = `list-item ${n}`
+    if (element.tagName === 'LI' || element.querySelector('li')) {
+      const ordinals = listItemOrdinals(element)
+      if (ordinals?.size) {
+        for (const c of [clone, ...clone.querySelectorAll('li')]) {
+          const n = ordinals.get(sessionCache.nodeMap.get(c))
+          if (n !== undefined) c.style.counterSet = `list-item ${n}`
+        }
+      }
     }
   }
 
