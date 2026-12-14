@@ -121,7 +121,7 @@ function findCBAncestor(node, root) {
   for (let a = composedParent(node); a && a !== root; a = composedParent(a)) {
     if ((a?.nodeType !== 1)) break
     const acs = getStyle(a)
-    if (acs.position !== 'static' || containsFixed(acs)) return a
+    if (acs.display !== 'contents' && (acs.position !== 'static' || containsFixed(acs))) return a
   }
   return null
 }
@@ -135,6 +135,9 @@ function containsFixed(acs) {
     /transform|perspective|filter/.test(acs.willChange || '') ||
     /layout|paint|strict|content/.test(acs.contain || '')
 }
+
+/** Displays of a table row or row group. */
+const TABLE_ROW = /^table-(row|row-group|header-group|footer-group)$/
 
 /** A style signature (getStyleKey, utils/css.js) of an absolute or fixed box. */
 const OUT_OF_FLOW_SIGNATURE = /(?:^|;)position:(absolute|fixed)(?:;|$)/
@@ -238,7 +241,6 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     cloneRoot.style.position = 'relative'
   }
   const hoisted = []
-  let cloneOf = null
   for (const [cloneEl, orig] of nodeMap) {
     if (orig?.nodeType !== 1) continue
     // An outer <svg> is a CSS box like any HTML element (#522); inner SVG nodes are not.
@@ -283,9 +285,11 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     if (inShadow) base = findCBAncestor(orig, root) || root
     else {
       const ctx = stackingHost(orig, pos, root, styleCache)
-      const ctxClone = ctx && (cloneOf ||= invert(nodeMap)).get(ctx)
+      // Its clone is an ancestor of the box's clone: nothing has moved the box yet.
+      let ctxClone = ctx && cloneEl.parentElement
+      while (ctxClone && ctxClone !== cloneRoot && nodeMap.get(ctxClone) !== ctx) ctxClone = ctxClone.parentElement
       // A context frozen before it, and left out as nothing of it shows, holds it no more.
-      if (ctxClone && cloneRoot.contains(ctxClone)) {
+      if (ctxClone && ctxClone !== cloneRoot && cloneRoot.contains(ctxClone)) {
         const ccs = styleCache.get(ctx) || getStyle(ctx)
         host = ctxClone
         base = ccs.position !== 'static' || containsFixed(ccs) ? ctx : findCBAncestor(ctx, root) || root
@@ -315,8 +319,11 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
       }
     }
     // Sticky leaves a hidden in-flow placeholder so its slot does not shift.
+    // A row or row group keeps its cells there: an empty one gives the table no row, and the
+    // rows below moved up by the border spacing (#619).
+    const tableRow = TABLE_ROW.test(cs.display)
     if (pos !== 'fixed') {
-      const ph = cloneEl.cloneNode(false)
+      const ph = cloneEl.cloneNode(tableRow)
       ph.setAttribute('data-snap-ph', '1')
       ph.style.position = 'static'
       ph.style.visibility = 'hidden'
@@ -330,6 +337,17 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
         r.top + r.height <= area.top + 0.5 || r.top >= area.bottom - 0.5)) {
       cloneEl.remove()
       continue
+    }
+    // A row or row group made absolute is a block, and the anonymous table around its cells
+    // spaces them by the border-spacing it inherits: it was drawn that far right and down
+    // (#619). The box takes the spacing back on each side, and a background of its own is
+    // cut back to where the cells are.
+    if (tableRow && cs.borderCollapse === 'separate') {
+      const [sx, sy = sx] = cs.borderSpacing.split(' ').map(parseFloat)
+      left -= sx; top -= sy; w += 2 * sx; h += 2 * sy
+      if (cs.backgroundImage !== 'none' || !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor)) {
+        cloneEl.style.clipPath = `inset(${sy}px ${sx}px)`
+      }
     }
     // System fonts and emoji cannot be embedded and drift ~1-2px in the SVG image, so a box
     // frozen at its exact width re-wraps; 2px of slack absorbs it. Only where text can wrap:
@@ -413,13 +431,6 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
   }
 }
 
-/** The clone for each source node: nodeMap read the other way. */
-function invert(nodeMap) {
-  const map = new Map()
-  for (const [cloneNode, orig] of nodeMap) map.set(orig, cloneNode)
-  return map
-}
-
 /**
  * Where the boxes that hold `orig` let it show, in window pixels: the padding boxes of those
  * that clip, intersected, from the box out to the capture root (which the capture's own
@@ -435,10 +446,15 @@ function invert(nodeMap) {
 function clipAreaOf(orig, pos, root, styleCache) {
   let area = null
   for (let n = orig, p = pos; ;) {
+    // The top layer paints above the page, so nothing below an open popover or modal dialog
+    // clips it or what it holds (#618).
+    if ((p === 'fixed' || p === 'absolute') && inTopLayer(n)) break
     let a = composedParent(n)
     let acs = null
     for (; a && a !== root && a.nodeType === 1; a = composedParent(a)) {
       acs = styleCache.get(a) || getStyle(a)
+      // display: contents makes no box, so it neither holds nor clips anything (#620).
+      if (acs.display === 'contents') continue
       if (p !== 'fixed' && p !== 'absolute') break
       if ((p === 'absolute' && acs.position !== 'static') || containsFixed(acs)) break
     }
@@ -465,6 +481,15 @@ function clipAreaOf(orig, pos, root, styleCache) {
     p = acs.position
   }
   return area
+}
+
+/** Whether an element is in the top layer: an open popover or a modal dialog. */
+function inTopLayer(el) {
+  for (const sel of [':modal', ':popover-open']) {
+    // Each selector separately: an unsupported one throws.
+    try { if (el.matches(sel)) return true } catch { }
+  }
+  return false
 }
 
 /** Whether a box clips what it holds: its overflow, or paint containment. */
@@ -497,7 +522,6 @@ function bendsContent(el, acs) {
  * @param {CSSStyleDeclaration|null} parentCs
  */
 function formsStackingContext(acs, parentCs) {
-  if (acs.display === 'contents') return false
   const pos = acs.position
   if (pos === 'fixed' || pos === 'sticky' || pos === '-webkit-sticky') return true
   if (acs.zIndex !== 'auto' && (pos !== 'static' || /flex|grid/.test(parentCs?.display || ''))) return true
@@ -524,10 +548,17 @@ function formsStackingContext(acs, parentCs) {
  * @returns {Element|null}
  */
 function stackingHost(orig, pos, root, styleCache) {
+  // An open popover or modal dialog goes to the root, where its lifted clone is (#618).
+  if (pos === 'fixed' && inTopLayer(orig)) return null
+  // A scrolled root's scroll wrapper moves every frozen box back by the scroll, as one placed
+  // in root coordinates (wrapScrolledClone, core/prepare.js): one in a host would move twice.
+  if ((root.scrollTop || root.scrollLeft) && root !== root.ownerDocument.scrollingElement) return null
   let host = null
   let fixedFree = pos === 'fixed'
   for (let a = composedParent(orig); a && a !== root && a.nodeType === 1; a = composedParent(a)) {
     const acs = styleCache.get(a) || getStyle(a)
+    // display: contents makes no box: it neither stacks, clips nor holds anything (#620).
+    if (acs.display === 'contents') continue
     const escaped = bendsContent(a, acs) || (parseFloat(acs.zoom) || 1) !== 1 || a.scrollTop || a.scrollLeft ||
       (fixedFree && !containsFixed(acs) && clipsContent(acs))
     if (escaped) host = null
@@ -535,6 +566,8 @@ function stackingHost(orig, pos, root, styleCache) {
       const parent = composedParent(a)
       if (formsStackingContext(acs, parent?.nodeType === 1 ? styleCache.get(parent) || getStyle(parent) : null)) host = a
     }
+    // Nothing above the top layer holds what is in it (#618).
+    if ((acs.position === 'fixed' || acs.position === 'absolute') && inTopLayer(a)) break
     if (containsFixed(acs)) fixedFree = false
   }
   return host
