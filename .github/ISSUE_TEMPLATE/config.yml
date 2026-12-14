@@ -1,1 +1,8 @@
 blank_issues_enabled: false
+contact_links:
+  - name: PDF plugin (@zumer/snapdom-pdf)
+    url: https://github.com/zumerlab/snapdom-pdf/issues
+    about: A problem with toPdf() is reported in the plugin's own repository.
+  - name: Vector plugin (@zumer/snapdom-vector)
+    url: https://github.com/zumerlab/snapdom-vector/issues
+    about: A problem with toVector() or toFigma() is reported in the plugin's own repository.
