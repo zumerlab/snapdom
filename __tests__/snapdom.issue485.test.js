@@ -22,6 +22,22 @@ describe('#485 truncation measurement keeps live text nodes alive', () => {
   beforeEach(() => { host = document.createElement('div'); document.body.appendChild(host) })
   afterEach(() => host.remove())
 
+  it('keeps text visible below the ellipsis in grid cells stretched by a taller neighbour', async () => {
+    host.style.cssText = 'display:grid;grid-template-columns:160px 160px;font:14px/18px Arial'
+    const long = 'A short description of the item that appears in the catalog below the photo. '.repeat(2)
+    const style = document.createElement('style')
+    style.textContent = '.mixed-clamp{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}'
+    host.appendChild(style)
+    const cell = (n, text) => `<div class="mixed-clamp" style="-webkit-line-clamp:${n}">${text}</div>`
+    host.insertAdjacentHTML('beforeend', cell(1, 'Short') + cell(2, long) + cell(1, long) + cell(2, long))
+    const original = host.innerHTML
+    const svg = svgOf(await snapdom.toRaw(host))
+    expect(svg).toContain('>Short<')
+    expect(svg).toContain(long)
+    expect(svg).toMatch(/display:\s*-webkit-box/)
+    expect(host.innerHTML).toBe(original)
+  })
+
   it('keeps the same text node instance across an ellipsis capture', async () => {
     host.innerHTML = `<span style="${ELLIPSIS}">Alpha Beta Gamma Delta</span>`
     const span = host.querySelector('span')
@@ -44,6 +60,16 @@ describe('#485 truncation measurement keeps live text nodes alive', () => {
 
     expect(box.firstChild).toBe(node)
     expect(node.data).toBe('Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota')
+  })
+
+  it('restores the original text after both line-clamp and horizontal ellipsis', async () => {
+    host.style.cssText = CLAMP + ';white-space:pre;text-overflow:ellipsis;font:16px/20px monospace'
+    const original = Array(3).fill('ABCDEFGHIJKLMNOPQRSTUVWXYZ').join('\n')
+    host.textContent = original
+    const node = host.firstChild
+    await snapdom(host)
+    expect(host.firstChild).toBe(node)
+    expect(node.data).toBe(original)
   })
 
   it('keeps every node when the text is split across several text nodes', async () => {

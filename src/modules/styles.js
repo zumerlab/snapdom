@@ -220,6 +220,11 @@ function snapshotComputedStyleFull(style, options = {}, el = null, universe = nu
       } catch { }
     }
   }
+  // Chromium and Firefox report a vertical -webkit-box as flow-root.
+  // Keep the clamp active when a stretched track shows text past its last line.
+  if (out.display === 'flow-root' && +out['-webkit-line-clamp'] > 0 &&
+      (out['-webkit-box-orient'] || out['-moz-box-orient']) === 'vertical') out.display = '-webkit-box'
+
   // Keep visibility as visibility: a child may restore `visibility: visible`, which opacity:0
   // on the hidden ancestor would make impossible to recover.
   // content-visibility:hidden skips the CONTENTS but paints the element's own box (real

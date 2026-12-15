@@ -27,8 +27,7 @@ const NONE = () => {}
  */
 export function lineClampTree(el, clipRect) {
   if (!el) return NONE
-  const undos = []
-  const cuts = []
+  const cuts = [], clamps = []
   // 200px of slack around the clip window, the same margin capture.js gives the font walk.
   const M = 200
   function walk(node) {
@@ -45,21 +44,26 @@ export function lineClampTree(el, clipRect) {
     if (node.firstElementChild === null && node.firstChild !== null) {
       // One computed-style read per node, shared by both passes (hot path).
       const cs = getComputedStyle(node)
-      const u1 = lineClamp(node, cs)
-      if (u1 !== NONE) undos.push(u1)
+      const lines = getClamp(cs)
+      if (lines && isPlainTextContainer(node)) clamps.push({ el: node, cs, lines })
       // Baked after the walk, all together: see bakeCuts.
       if (cs.textOverflow === 'ellipsis') cuts.push(node, cs)
     }
     for (let c = node.firstElementChild; c; c = c.nextElementSibling) walk(c)
   }
   walk(el)
+  const undos = clamps.length ? bakeClamps(clamps) : []
   const open = []
   for (let i = 0; i < cuts.length; i += 2) {
     const cut = ellipsisCut(cuts[i], cuts[i + 1])
     if (cut) open.push(cut)
   }
   if (open.length) undos.push(...bakeCuts(open))
-  return () => undos.forEach((u) => u())
+  // A preformatted box can take both cuts. Undo its horizontal cut first so
+  // undoText recognizes the multiline cut as our own, not an edit by the page.
+  return () => {
+    for (let i = undos.length - 1; i >= 0; i--) undos[i]()
+  }
 }
 
 /**
@@ -81,48 +85,44 @@ export function lineClamp(el, cs) {
 
   if (!isPlainTextContainer(el)) return NONE
 
-  // Mutates the live element's text nodes in place (never textContent, #485).
-  const text = textNodeWriter(el)
-  const original = text.text
+  return bakeClamps([{ el, cs, lines }])[0] || NONE
+}
 
-  // Measure the REAL line height, not CSS: `normal` depends on font metrics, and in a
-  // -webkit-box the line never shrinks below the strut (line-height:18px on 20px text lays out
-  // taller). A guess clamps to the wrong line count (#443).
-  const pad = vpad(cs)
-  text.write('X')
-  const perLine = el.scrollHeight - pad
-  text.restore()
-  const lineH = perLine > 0 ? perLine : usedLineHeightPx(cs)
-  const targetH = Math.round(lineH * lines + pad)
-  // scrollHeight is an integer, so the probe can be half a pixel short per line: Firefox lays
-  // 14px Arial at 16.45px, two lines read 33 against a target of 32, and the clamp cut to one
-  // (#529). Still far short of a whole extra line.
-  const slack = 0.5 * (lines + 1)
-
-  // Already fits in N lines: do nothing, same as the native clamp
-  if (el.scrollHeight <= targetH + slack) {
-    return NONE
+/**
+ * Probe every box together. Measuring one cell at a time also measures its
+ * neighbours: a grid row stretches the one-glyph probe to the tallest cell.
+ * Read the original heights before writing anything, then measure the real
+ * single-line struts (#443) in one layout and bisect by rounds like ellipsis.
+ */
+function bakeClamps(clamps) {
+  for (const c of clamps) {
+    c.text = textNodeWriter(c.el)
+    c.pad = vpad(c.cs)
+    c.height = c.el.scrollHeight
+    c.box = c.el.clientHeight
+  }
+  for (const c of clamps) c.text.write('X')
+  for (const c of clamps) {
+    const h = c.el.scrollHeight - c.pad
+    const line = h > 0 ? h : usedLineHeightPx(c.cs)
+    // scrollHeight rounds to whole pixels, up to half a pixel per line (#529).
+    c.target = Math.round(line * c.lines + c.pad) + 0.5 * (c.lines + 1)
+    // A taller grid neighbour can stretch the box past the clamp. The browser
+    // still paints text below the ellipsis in that space, so keep the native clamp.
+    c.stretched = c.box > c.target && c.cs.getPropertyValue('-webkit-box-orient') === 'vertical'
   }
 
-  // Binary search over the prefix length that fits with an ellipsis.
-  let lo = 0, hi = original.length, best = -1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    text.write(original.slice(0, safeCut(original, mid)) + '…')
-    // Reading scrollHeight forces layout.
-    if (el.scrollHeight <= targetH + slack) {
-      best = mid; lo = mid + 1
-    } else {
-      hi = mid - 1
+  const open = []
+  for (const { el, text, height, target, stretched } of clamps) {
+    if (height <= target || stretched) {
+      text.restore()
+      continue
     }
+    const s = text.text
+    const keep = k => s.slice(0, safeCut(s, k)) + '…'
+    open.push({ el, text, target, keep, lo: 0, hi: s.length, best: -1, mid: s.length >> 1, tries: 2, done: false })
   }
-
-  // Apply the best cut (when nothing fits, only the ellipsis is left)
-  const written = (best >= 0 ? original.slice(0, safeCut(original, best)) : '') + '…'
-  text.write(written)
-
-  // Return undo() so the original DOM is restored after cloning
-  return undoText(el, written, text)
+  return bakeCuts(open)
 }
 
 /**
@@ -147,7 +147,7 @@ export function textEllipsis(el, cs) {
  * @param {Element} el
  * @param {CSSStyleDeclaration} cs
  * @returns {{el: Element, text: ReturnType<typeof textNodeWriter>, keep: (k: number) => string,
- *   lo: number, hi: number, best: number, mid: number, tries: number, done: boolean}|null}
+ *   lo: number, hi: number, best: number, mid: number, tries: number, done: boolean, target?: number}|null}
  *   null when CSS would not truncate the box
  */
 function ellipsisCut(el, cs) {
@@ -220,7 +220,7 @@ function ellipsisCut(el, cs) {
 /**
  * Find the longest text that fits each box with its ellipsis, and leave it written.
  *
- * Every probe is a write followed by a `scrollWidth` read, and the read lays out whatever the
+ * Every probe is a write followed by a scroll size read, and the read lays out whatever the
  * write dirtied. WebKit lays out the whole table for one cell (a table part is never a layout
  * root there), so a bisection per box was 8 to 17 table layouts per cell: about 1 s of one
  * task for 12 cells in Safari 27.2 (#592). Here all boxes are written, then all are read, so
@@ -240,7 +240,9 @@ function bakeCuts(cuts) {
     const next = []
     for (const c of open) {
       if (c.done) continue
-      const fits = c.el.scrollWidth <= c.el.clientWidth + 0.5
+      const fits = c.target === undefined
+        ? c.el.scrollWidth <= c.el.clientWidth + 0.5
+        : c.el.scrollHeight <= c.target
       if (fits) { c.best = c.mid; c.lo = c.mid + 1 } else c.hi = c.mid - 1
       if (c.lo > c.hi) {
         // When nothing fits, only the ellipsis is left: keep(0).

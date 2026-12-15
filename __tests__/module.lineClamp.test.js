@@ -147,6 +147,47 @@ describe('textEllipsis (#431)', () => {
   })
 })
 
+// The first scroll size read after writing a text node can force layout.
+function measureCuts(size) {
+  const data = Object.getOwnPropertyDescriptor(CharacterData.prototype, 'data')
+  const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, size)
+  let dirty = false, layouts = 0
+  Object.defineProperty(CharacterData.prototype, 'data', { ...data, set(v) { dirty = true; data.set.call(this, v) } })
+  Object.defineProperty(Element.prototype, size, { ...descriptor, get() { if (dirty) { layouts++; dirty = false } return descriptor.get.call(this) } })
+  let undo
+  try {
+    undo = lineClampTree(document.body)
+  } finally {
+    Object.defineProperty(CharacterData.prototype, 'data', data)
+    Object.defineProperty(Element.prototype, size, descriptor)
+  }
+  return { undo, layouts }
+}
+
+it('measures stretched grid cells together and keeps just two lines', () => {
+  const grid = document.createElement('div')
+  grid.style.cssText = 'display:grid;grid-template-columns:repeat(4,160px);font:14px/18px Arial'
+  const text = 'A short description of the item that appears in the catalog below the photo. '.repeat(2)
+  for (let i = 0; i < 12; i++) {
+    const cell = document.createElement('div')
+    cell.style.cssText = 'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden'
+    cell.textContent = i === 0 ? 'Short' : text
+    grid.appendChild(cell)
+  }
+  document.body.appendChild(grid)
+  const { undo, layouts } = measureCuts('scrollHeight')
+  expect(layouts).toBeLessThanOrEqual(10)
+  expect(grid.firstChild.textContent).toBe('Short')
+  for (const el of [...grid.children].slice(1)) {
+    expect(el.textContent).toMatch(/^A short description of the item.*…$/)
+    expect(el.scrollHeight).toBeLessThanOrEqual(36)
+  }
+  grid.lastChild.firstChild.data = 'App update'
+  undo()
+  expect(grid.children[1].textContent).toBe(text)
+  expect(grid.lastChild.textContent).toBe('App update')
+})
+
 describe('single-line ellipsis in rounds (#592)', () => {
   const table = () => {
     const texts = Array.from({ length: 12 }, (_, r) => r % 3 === 2
@@ -159,19 +200,7 @@ describe('single-line ellipsis in rounds (#592)', () => {
 
   it('lays the table out a few times, not several times per cell', () => {
     const { cells } = table()
-    // A layout is forced by the first scrollWidth read after a text write.
-    const data = Object.getOwnPropertyDescriptor(CharacterData.prototype, 'data')
-    const width = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')
-    let dirty = false, layouts = 0
-    Object.defineProperty(CharacterData.prototype, 'data', { ...data, set(v) { dirty = true; data.set.call(this, v) } })
-    Object.defineProperty(Element.prototype, 'scrollWidth', { ...width, get() { if (dirty) { layouts++; dirty = false } return width.get.call(this) } })
-    let undo
-    try {
-      undo = lineClampTree(document.body)
-    } finally {
-      Object.defineProperty(CharacterData.prototype, 'data', data)
-      Object.defineProperty(Element.prototype, 'scrollWidth', width)
-    }
+    const { undo, layouts } = measureCuts('scrollWidth')
     expect(cells.every((c) => c.textContent.endsWith('…'))).toBe(true)
     // The bisection per cell took 8 or 9 for each of the 12 cells.
     expect(layouts).toBeLessThanOrEqual(4)
