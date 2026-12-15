@@ -542,18 +542,6 @@ function usesDarkScheme(cs) {
   } catch { return false } // detached or cross-realm
 }
 
-/**
- * The control's colour scheme, as a declaration for the stand-in's own svg. The capture's base
- * rule for the tag resets color-scheme on every `<svg>`, the stand-in's included, and the system
- * colours it is painted in then resolve as on a light page: on a dark one an unchecked box
- * filled with Field came out white (Firefox 160).
- * @param {CSSStyleDeclaration | undefined} cs computed style of the control
- * @returns {string}
- */
-function schemeOf(cs) {
-  return `;color-scheme:${usesDarkScheme(cs) ? 'dark' : 'light'}`
-}
-
 /** Whether the engine takes `color` as a colour: an older one lacks some system colours. */
 function isColor(color) {
   try { return CSS.supports('color', color) } catch { return false }
@@ -579,6 +567,57 @@ function resolveAccent(cs) {
   return { fill, mark, rim, text: text || fill }
 }
 
+/** Draw the glyph once. Only the box dimensions need restoring after inlineAllStyles. */
+function controlBox(node, type) {
+  let cs
+  try { cs = window.getComputedStyle(node) } catch { }
+  const range = type === 'range'
+  let w = positive(cs?.width)
+  let h = positive(cs?.height)
+  if (!w || !h) {
+    const unscaled = getUnscaledDimensions(node)
+    w ||= unscaled.width || node.getBoundingClientRect().width || (range ? 128 : 16)
+    h ||= unscaled.height || node.getBoundingClientRect().height || 16
+  }
+  // #516: a flex/grid track may stretch the control. Keep the full box and
+  // centre a square checkbox/radio glyph via the default xMidYMid meet.
+  if (!range) {
+    w = Math.max(12, Math.round(w))
+    h = Math.max(12, Math.round(h))
+  }
+  const size = range ? 0 : Math.min(w, h)
+
+  // #311: preserve original vertical-align so the replacement doesn't shift inline layout
+  const box = document.createElement('div')
+  box.setAttribute('data-snapdom-input-replacement', type)
+  box.style.cssText = `display:inline-block;vertical-align:${cs?.verticalAlign || 'middle'};flex-shrink:0;line-height:0;`
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('width', String(w))
+  svg.setAttribute('height', String(h))
+  svg.setAttribute('viewBox', `0 0 ${size || w} ${size || h}`)
+  // CSS lengths avoid double zoom in Firefox (#516). A slider's thumb
+  // overflows the box when the author makes it shorter than the thumb.
+  // The base SVG rule resets the scheme, so pin it for system colours.
+  svg.style.cssText = `width:${w}px;height:${h}px;color-scheme:${usesDarkScheme(cs) ? 'dark' : 'light'}`
+  if (range) svg.style.overflow = 'visible'
+  box.appendChild(svg)
+
+  const draw = (name, attrs) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', name)
+    for (const key in attrs) el.setAttribute(key, String(attrs[key]))
+    svg.appendChild(el)
+  }
+
+  function applyVisual() {
+    box.style.setProperty('width', `${w}px`, 'important')
+    box.style.setProperty('height', `${h}px`, 'important')
+    box.style.setProperty('min-width', `${w}px`, 'important')
+    box.style.setProperty('min-height', `${h}px`, 'important')
+  }
+  applyVisual()
+  return { el: box, svg, draw, applyVisual, cs, w, h, size }
+}
+
 /**
  * Draw a range input as inline SVG: track, filled run and thumb in the accent colour. Firefox
  * paints no native control in a foreignObject (0 accent-coloured pixels on a cloned slider).
@@ -587,96 +626,41 @@ function resolveAccent(cs) {
  * @returns {{ el: HTMLDivElement, applyVisual: () => void }}
  */
 export function createRangeReplacement(node) {
-  const { width: unscaledW, height: unscaledH } = getUnscaledDimensions(node)
-  const rect = node.getBoundingClientRect()
-  let cs
-  try { cs = window.getComputedStyle(node) } catch { }
-  const parsedW = cs ? parseFloat(cs.width) : NaN
-  const parsedH = cs ? parseFloat(cs.height) : NaN
-  const w = Number.isFinite(parsedW) && parsedW > 0
-    ? parsedW
-    : (unscaledW || rect.width || 128)
-  const h = Number.isFinite(parsedH) && parsedH > 0
-    ? parsedH
-    : (unscaledH || rect.height || 16)
-
+  const { el, svg, draw, applyVisual, cs, w, h } = controlBox(node, 'range')
   // Where the value sits between min and max, from the live properties: a
   // dragged slider updates node.value and nothing in the DOM at all.
   const min = Number.parseFloat(node.min) || 0
-  const max = Number.isFinite(Number.parseFloat(node.max)) ? Number.parseFloat(node.max) : 100
+  const upper = Number.parseFloat(node.max)
+  const max = Number.isFinite(upper) ? upper : 100
   const value = Number.parseFloat(node.value)
   const span = max - min
   const fraction = span > 0 && Number.isFinite(value)
     ? Math.min(1, Math.max(0, (value - min) / span))
     : 0.5
 
-  // #311: preserve original vertical-align so the replacement doesn't shift inline layout
-  let vAlign = 'middle'
-  try { if (cs && cs.verticalAlign) vAlign = cs.verticalAlign } catch { }
+  const accent = resolveAccent(cs).fill
+  const disabled = !!node.disabled
+  const trackH = Math.max(2, Math.min(4, h))
+  const trackY = (h - trackH) / 2
+  const thumbD = Math.max(10, Math.min(14, h))
+  const r = thumbD / 2
+  // The thumb's centre travels between the track's rounded ends, as the
+  // native one keeps the thumb inside the control at either extreme.
+  const cx = r + fraction * Math.max(0, w - thumbD)
 
-  const box = document.createElement('div')
-  box.setAttribute('data-snapdom-input-replacement', 'range')
-  box.style.cssText = `display:inline-block;width:${w}px;height:${h}px;vertical-align:${vAlign};flex-shrink:0;line-height:0;`
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('width', String(w))
-  svg.setAttribute('height', String(h))
-  svg.setAttribute('viewBox', `0 0 ${w} ${h}`)
-  // The thumb is thumb-sized however small the author made the control's box
-  // (a styled slider is often a 4px-tall input), overflowing it the way the
-  // native one does.
-  svg.style.cssText = `width:${w}px;height:${h}px;overflow:visible${schemeOf(cs)}` // #516, as in the checkbox below
-  box.appendChild(svg)
-
-  function applyVisual() {
-    const accent = resolveAccent(cs).fill
-    const disabled = !!node.disabled
-    const trackH = Math.max(2, Math.min(4, h))
-    const trackY = (h - trackH) / 2
-    const thumbD = Math.max(10, Math.min(14, Math.max(h, 10)))
-    const r = thumbD / 2
-    // The thumb's centre travels between the track's rounded ends, as the
-    // native one keeps the thumb inside the control at either extreme.
-    const cx = r + fraction * Math.max(0, w - thumbD)
-
-    svg.innerHTML = ''
-    const part = (x, width, fill, opacity) => {
-      const el = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
-      el.setAttribute('x', String(x))
-      el.setAttribute('y', String(trackY))
-      el.setAttribute('width', String(Math.max(0, width)))
-      el.setAttribute('height', String(trackH))
-      el.setAttribute('rx', String(trackH / 2))
-      el.setAttribute('fill', fill)
-      if (opacity) el.setAttribute('fill-opacity', opacity)
-      svg.appendChild(el)
-    }
-    // Unfilled track first, in a translucent grey that reads on light and
-    // dark alike, then the filled run laid over its left side.
-    part(0, w, '#808080', '0.4')
-    part(0, cx, accent)
-    const thumb = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
-    thumb.setAttribute('cx', String(cx))
-    thumb.setAttribute('cy', String(h / 2))
-    // Firefox's thumb is grey inside a white rim, whatever the accent and the colour scheme
-    // (Firefox 160). Only the run takes the accent.
-    const firefox = isFirefox()
-    thumb.setAttribute('r', String(firefox ? r - 1 : r))
-    thumb.setAttribute('fill', firefox ? '#676774' : accent)
-    if (firefox) {
-      thumb.setAttribute('stroke', 'white')
-      thumb.setAttribute('stroke-width', '2')
-    }
-    svg.appendChild(thumb)
-    if (disabled) svg.setAttribute('opacity', '0.5')
-
-    // Force dimensions (inlineAllStyles may copy width:0 from native input)
-    box.style.setProperty('width', `${w}px`, 'important')
-    box.style.setProperty('height', `${h}px`, 'important')
-    box.style.setProperty('min-width', `${w}px`, 'important')
-    box.style.setProperty('min-height', `${h}px`, 'important')
-  }
-  applyVisual()
-  return { el: box, applyVisual }
+  // Unfilled track first, then the filled run up to the thumb.
+  const track = { x: 0, y: trackY, height: trackH, rx: trackH / 2 }
+  draw('rect', { ...track, width: w, fill: '#808080', 'fill-opacity': 0.4 })
+  draw('rect', { ...track, width: cx, fill: accent })
+  // Firefox's thumb is grey inside a white rim, whatever the accent and the colour scheme
+  // (Firefox 160). Only the run takes the accent.
+  const firefox = isFirefox()
+  draw('circle', {
+    cx, cy: h / 2, r: firefox ? r - 1 : r, fill: firefox ? '#676774' : accent,
+    ...(firefox && { stroke: 'white', 'stroke-width': 2 }),
+  })
+  if (disabled) svg.setAttribute('opacity', '0.5')
+  return { el, applyVisual }
 }
 
 /**
@@ -687,95 +671,47 @@ export function createRangeReplacement(node) {
  * @returns {{ el: HTMLDivElement, applyVisual: () => void }}
  */
 export function createCheckboxRadioReplacement(node) {
-  const { width: unscaledW, height: unscaledH } = getUnscaledDimensions(node)
-  const rect = node.getBoundingClientRect()
-  let cs
-  try { cs = window.getComputedStyle(node) } catch { }
-  const parsedW = cs ? parseFloat(cs.width) : NaN
-  const parsedH = cs ? parseFloat(cs.height) : NaN
-  const rw = Math.round(unscaledW || rect.width || 0)
-  const rh = Math.round(unscaledH || rect.height || 0)
-  let w = Number.isFinite(parsedW) && parsedW > 0 ? Math.round(parsedW) : Math.max(12, rw || 16)
-  let h = Number.isFinite(parsedH) && parsedH > 0 ? Math.round(parsedH) : Math.max(12, rh || 16)
-  const isCheckbox = (node.type || 'text').toLowerCase() === 'checkbox'
+  const { el, svg, draw, applyVisual, cs, size: s } = controlBox(node, node.type || 'checkbox')
+  const isCheckbox = node.type === 'checkbox'
   // An indeterminate checkbox shows the dash whether or not it is checked as well.
   const indeterminate = isCheckbox && !!node.indeterminate
   const checked = !!node.checked && !indeterminate
 
-  const size = Math.max(Math.min(w, h), 12)
-  const s = size
-  // #516: a flex column or a grid stretches the control across its track, and the engine
-  // paints the glyph centered in that box; shrunk to the glyph, the box sat at the start
-  // edge (93px left of the live control in a 200px column). The svg fills the box, and the
-  // viewBox's default xMidYMid meet centers the glyph in it at scale 1.
-  const bw = Math.max(w, s)
-  const bh = Math.max(h, s)
-
-  // #311: preserve original vertical-align so the replacement doesn't shift inline layout
-  let vAlign = 'middle'
-  try { if (cs && cs.verticalAlign) vAlign = cs.verticalAlign } catch { }
-
-  const box = document.createElement('div')
-  box.setAttribute('data-snapdom-input-replacement', node.type || 'checkbox')
-  box.style.cssText = `display:inline-block;width:${bw}px;height:${bh}px;vertical-align:${vAlign};flex-shrink:0;line-height:0;`
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('width', String(bw))
-  svg.setAttribute('height', String(bh))
-  svg.setAttribute('viewBox', `0 0 ${s} ${s}`)
-  // #516: sized by its attributes alone, Firefox painted it at twice the box under the
-  // engine's layoutZoom (DPR 2: a 14px checkbox drew 28px over its label); CSS lengths zoom once.
-  svg.style.cssText = `width:${bw}px;height:${bh}px${schemeOf(cs)}`
-  box.appendChild(svg)
-
-  function applyVisual() {
-    const accent = resolveAccent(cs)
-    // A disabled control drops its accent: the UA paints it in the grey it gives the control's
-    // text. Dimmed like the slider above. :disabled matches inside a disabled fieldset too.
-    const disabled = node.matches(':disabled')
-    const color = disabled ? accent.text : accent.fill
-    const mark = disabled ? 'white' : accent.mark
-    const draw = (name, attrs) => {
-      const el = document.createElementNS('http://www.w3.org/2000/svg', name)
-      for (const key in attrs) el.setAttribute(key, String(attrs[key]))
-      svg.appendChild(el)
+  const accent = resolveAccent(cs)
+  // A disabled control drops its accent: the UA paints it in the grey it gives the control's
+  // text. Dimmed like the slider above. :disabled matches inside a disabled fieldset too.
+  const disabled = node.matches(':disabled')
+  const color = disabled ? accent.text : accent.fill
+  const mark = disabled ? 'white' : accent.mark
+  // On, the accent fills the control to its edge. Off, a hairline runs around the field colour.
+  const on = checked || indeterminate
+  const inset = on ? 0 : 0.5
+  const face = on
+    ? { fill: color }
+    : { fill: isColor('Field') ? 'Field' : 'none', stroke: accent.rim, 'stroke-width': 1 }
+  if (isCheckbox) {
+    draw('rect', { x: inset, y: inset, width: s - inset * 2, height: s - inset * 2, rx: 2, ry: 2, ...face })
+    if (checked) {
+      // The tick grows with the box, as the UA's does: about an eighth of it thick.
+      draw('path', {
+        d: `M ${s * 0.2} ${s * 0.53} L ${s * 0.4} ${s * 0.72} L ${s * 0.78} ${s * 0.3}`,
+        stroke: mark, 'stroke-width': Math.max(1.5, s * 0.12), fill: 'none',
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+      })
+    } else if (indeterminate) {
+      // Firefox's dash is long and thin, Chromium's short and thick (Firefox 160, Chrome 157).
+      const dw = s * (isFirefox() ? 0.82 : 0.6)
+      const dh = isFirefox() ? Math.max(1, s / 16) : Math.max(2, s / 8)
+      draw('rect', { x: (s - dw) / 2, y: (s - dh) / 2, width: dw, height: dh, fill: mark })
     }
-    // On, the accent fills the control to its edge. Off, a hairline runs around the field colour.
-    const on = checked || indeterminate
-    const inset = on ? 0 : 0.5
-    const face = on
-      ? { fill: color }
-      : { fill: isColor('Field') ? 'Field' : 'none', stroke: accent.rim, 'stroke-width': 1 }
-    svg.innerHTML = ''
-    if (isCheckbox) {
-      draw('rect', { x: inset, y: inset, width: s - inset * 2, height: s - inset * 2, rx: 2, ry: 2, ...face })
-      if (checked) {
-        // The tick grows with the box, as the UA's does: about an eighth of it thick.
-        draw('path', {
-          d: `M ${s * 0.2} ${s * 0.53} L ${s * 0.4} ${s * 0.72} L ${s * 0.78} ${s * 0.3}`,
-          stroke: mark, 'stroke-width': Math.max(1.5, s * 0.12), fill: 'none',
-          'stroke-linecap': 'round', 'stroke-linejoin': 'round',
-        })
-      } else if (indeterminate) {
-        // Firefox's dash is long and thin, Chromium's short and thick (Firefox 160, Chrome 157).
-        const dw = s * (isFirefox() ? 0.82 : 0.6)
-        const dh = isFirefox() ? Math.max(1, s / 16) : Math.max(2, s / 8)
-        draw('rect', { x: (s - dw) / 2, y: (s - dh) / 2, width: dw, height: dh, fill: mark })
-      }
-    } else {
-      draw('circle', { cx: s / 2, cy: s / 2, r: s / 2 - inset, ...face })
-      // Firefox's checked radio: the accent to the edge, with a 2px ring of the mark colour
-      // set 1px in. Neither grows with the control.
-      if (checked) draw('circle', { cx: s / 2, cy: s / 2, r: s / 2 - 2, fill: 'none', stroke: mark, 'stroke-width': 2 })
-    }
-    if (disabled) svg.setAttribute('opacity', '0.5')
-    // Force dimensions (inlineAllStyles may copy width:0 from native input)
-    box.style.setProperty('width', `${bw}px`, 'important')
-    box.style.setProperty('height', `${bh}px`, 'important')
-    box.style.setProperty('min-width', `${bw}px`, 'important')
-    box.style.setProperty('min-height', `${bh}px`, 'important')
+  } else {
+    draw('circle', { cx: s / 2, cy: s / 2, r: s / 2 - inset, ...face })
+    // Firefox's checked radio: the accent to the edge, with a 2px ring of the mark colour
+    // set 1px in. Neither grows with the control.
+    if (checked) draw('circle', { cx: s / 2, cy: s / 2, r: s / 2 - 2, fill: 'none', stroke: mark, 'stroke-width': 2 })
   }
-  applyVisual()
-  return { el: box, applyVisual }
+  if (disabled) svg.setAttribute('opacity', '0.5')
+  return { el, applyVisual }
 }
 
 // Blob URL helpers

@@ -4,7 +4,7 @@
 // hex value as text, and a date field kept its machine value.
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { deepClone } from '../src/core/clone.js'
-import { createRangeReplacement } from '../src/utils/clone.helpers.js'
+import { createRangeReplacement, createCheckboxRadioReplacement } from '../src/utils/clone.helpers.js'
 import { isFirefox, isSafari } from '../src/utils/browser.js'
 import { snapdom } from '../src/index.js'
 
@@ -33,6 +33,18 @@ function thumbOf(el) {
 const runOf = (el) => el.querySelectorAll('rect')[1].getAttribute('fill')
 const FIREFOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0'
 const SAFARI_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'
+
+it.each(['checkbox', 'radio', 'range'])('restores the %s box without redrawing the glyph', type => {
+  const input = mount(`<input type="${type}" checked style="width:120px;height:20px">`)
+  const { el, applyVisual } = type === 'range' ? createRangeReplacement(input) : createCheckboxRadioReplacement(input)
+  const glyph = el.querySelector('svg').firstElementChild
+  const width = el.style.width
+  el.style.width = '0px'
+  applyVisual()
+  expect(el.style.width).toBe(width)
+  expect(el.style.getPropertyPriority('width')).toBe('important')
+  expect(el.querySelector('svg').firstElementChild).toBe(glyph)
+})
 
 describe('createRangeReplacement', () => {
   it('places the thumb by value, between min and max', () => {
