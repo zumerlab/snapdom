@@ -6,6 +6,7 @@
  * frozen to the viewport slice the user saw.
  * @module background
  */
+import { processAssets } from '../utils/image.js'
 import { isFirefox, isIOS } from '../utils/browser.js'
 
 import { getStyle, inlineSingleBackgroundEntry, splitBackgroundImage } from '../utils'
@@ -357,12 +358,7 @@ export async function inlineBackgroundImages(source, clone, styleCache, options 
     }
   }
 
-  // Batch of 6 mirrors inlineImages: bounded fetch concurrency, snapFetch dedupes inflight.
-  const BATCH = 6
+  if (!jobs.length) return
   const share = shareLayers(clone)
-  for (let i = 0; i < jobs.length; i += BATCH) {
-    await Promise.allSettled(
-      jobs.slice(i, i + BATCH).map(([s, c]) => inlineBackgroundForNode(s, c, styleCache, options, share))
-    )
-  }
+  await processAssets(jobs, ([s, c]) => inlineBackgroundForNode(s, c, styleCache, options, share))
 }

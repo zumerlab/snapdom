@@ -12,6 +12,7 @@
  * @module compress
  */
 
+import { processAssets } from '../utils/image.js'
 import { cache } from '../core/cache.js'
 import { getStyle } from '../utils/css.js'
 import { snapFetch } from './snapFetch.js'
@@ -698,11 +699,7 @@ export async function compressClonedImages(clone, options, nodeMap = new Map(), 
     }
   }
 
-  // Batch of 6 mirrors inlineImages: bounded concurrency for the canvas encode work.
-  const BATCH = 6
-  for (let i = 0; i < imgs.length; i += BATCH) {
-    await Promise.allSettled(imgs.slice(i, i + BATCH).map(process))
-  }
+  if (imgs.length) await processAssets(imgs, process)
   return { count, before, after }
 }
 
@@ -783,10 +780,7 @@ export async function compressClonedBackgrounds(clone, options, nodeMap = new Ma
     }
   }
 
-  const BATCH = 6
-  for (let i = 0; i < els.length; i += BATCH) {
-    await Promise.allSettled(els.slice(i, i + BATCH).map(process))
-  }
+  if (els.length) await processAssets(els, process)
   return { count }
 }
 
@@ -841,10 +835,7 @@ export async function compressClonedSvgImages(clone, options, nodeMap = new Map(
     }
   }
 
-  const BATCH = 6
-  for (let i = 0; i < imgs.length; i += BATCH) {
-    await Promise.allSettled(imgs.slice(i, i + BATCH).map(process))
-  }
+  if (imgs.length) await processAssets(imgs, process)
   return { count }
 }
 

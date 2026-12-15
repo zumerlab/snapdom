@@ -40,6 +40,40 @@ describe('inlineImages', () => {
     document.body.removeChild(container)
   })
 
+  it('refills a free slot after a rejected fetch while the first image is still pending', async () => {
+    const release = []
+    let started = 0
+    for (let i = 0; i < 8; i++) {
+      const img = document.createElement('img')
+      img.src = `/queue-${i}.png`
+      container.appendChild(img)
+      const result = new Promise((resolve, reject) => {
+        release.push(ok => ok ? resolve({ ok: true, data: 'data:image/png;base64,AAA' }) : reject(new Error('failed')))
+      })
+      snapFetch.mockImplementationOnce(() => { started++; return result })
+    }
+    const done = inlineImages(container)
+    const initial = started
+    release[1](false)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const refilled = started
+    release.forEach(finish => finish(true))
+    await done
+    expect(initial).toBe(6)
+    expect(refilled).toBe(7)
+    expect(container.lastChild.src).toMatch(/^data:image/)
+  })
+
+  it('does not occupy fetch slots with images that are already inline', async () => {
+    container.innerHTML = '<img src="data:image/png;base64,AAA" width="1" height="1">'.repeat(6) +
+      '<img src="/after-inline.png">'
+    const calls = snapFetch.mock.calls.length
+    const done = inlineImages(container)
+    expect(snapFetch.mock.calls.length).toBe(calls + 1)
+    await done
+    expect(container.lastChild.src).toMatch(/^data:image/)
+  })
+
   it('converts <img> to dataURL if the image loads', async () => {
     const img = document.createElement('img')
     img.src =

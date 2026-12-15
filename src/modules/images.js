@@ -13,6 +13,7 @@
  * @module images
  */
 
+import { processAssets } from '../utils/image.js'
 import { snapFetch } from './snapFetch.js'
 import { sessionWarn } from '../utils/debug.js'
 import { cache } from '../core/cache.js'
@@ -47,6 +48,11 @@ function extractImageDimensions(img) {
   return { width: w, height: h }
 }
 
+function ensureSize(img, width, height) {
+  img.width ||= width ?? (img.naturalWidth || 100)
+  img.height ||= height ?? (img.naturalHeight || 100)
+}
+
 /**
  * Inline every <img> and SVG <image> in the clone, six at a time. A failed <img> fetch tries
  * `fallbackURL` (string or async callback), then a grey "img" box of the estimated size with an
@@ -63,7 +69,7 @@ export async function inlineImages(clone, options = {}, session = null) {
   const imgs = Array.from(clone.querySelectorAll('img'))
   if (clone.tagName === 'IMG') imgs.unshift(clone)
   /** @param {HTMLImageElement} img */
-  const processImg = async (img) => {
+  const processImg = (img) => {
     // Normalize src/srcset/sizes to a single concrete URL. currentSrc stays empty on the
     // detached clone until the candidate loads (Chromium/Firefox), so derive a candidate
     // from srcset before stripping it: never demote a sourced img to a source-less one.
@@ -79,9 +85,7 @@ export async function inlineImages(clone, options = {}, session = null) {
     // pipeline, 26 MB of base64) and kept a multi-MB cache key pointing at itself. Read the
     // attribute raw: the `src` GETTER re-serializes every payload.
     if ((img.getAttribute('src') || '').startsWith('data:')) {
-      if (!img.width) img.width = img.naturalWidth || 100
-      if (!img.height) img.height = img.naturalHeight || 100
-      return
+      return ensureSize(img)
     }
     const src = img.src || ''
     if (!src) return
@@ -91,11 +95,13 @@ export async function inlineImages(clone, options = {}, session = null) {
     const cached = cache.image?.get(src)
     if (cached) {
       img.src = cached
-      if (!img.width) img.width = img.naturalWidth || 100
-      if (!img.height) img.height = img.naturalHeight || 100
-      return
+      return ensureSize(img)
     }
 
+    return fetchImg(img, src)
+  }
+
+  async function fetchImg(img, src) {
     const r = await snapFetch(src, { as: 'dataURL', useProxy: options.useProxy, debug: options.debug })
     if (r.ok && typeof r.data === 'string' && r.data.startsWith('data:')) {
       // Success path: inline DataURL and ensure dimensions for layout fidelity
@@ -104,9 +110,7 @@ export async function inlineImages(clone, options = {}, session = null) {
       // Same bytes as the data URL, zero-copy into compress's worker (a Blob crosses
       // postMessage by reference; the string would be cloned and base64-decoded again).
       if (r.blob) img.__snapdomBlob = r.blob
-      if (!img.width) img.width = img.naturalWidth || 100
-      if (!img.height) img.height = img.naturalHeight || 100
-      return
+      return ensureSize(img)
     }
     // Try fallbackURL (string or callback)
     const { width: fbW, height: fbH } = extractImageDimensions(img)
@@ -122,9 +126,7 @@ export async function inlineImages(clone, options = {}, session = null) {
           const fallbackData = await snapFetch(fallbackUrl, { as: 'dataURL', useProxy: options.useProxy, debug: options.debug })
           if (fallbackData?.ok && typeof fallbackData.data === 'string') {
             img.src = fallbackData.data
-            if (!img.width) img.width = fbW
-            if (!img.height) img.height = fbH
-            return
+            return ensureSize(img, fbW, fbH)
           }
         }
       } catch {
@@ -141,17 +143,10 @@ export async function inlineImages(clone, options = {}, session = null) {
       mark = '<rect width="100%" height="100%" fill="#ccc"/><text x="50%" y="50%" fill="#666" font-family="sans-serif" font-size="12" text-anchor="middle" dominant-baseline="central">img</text>'
     }
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${fbW}" height="${fbH}">${mark}</svg>`)}`
-    if (!img.width) img.width = fbW
-    if (!img.height) img.height = fbH
+    ensureSize(img, fbW, fbH)
   }
 
-  // Batch of 6, the typical per-origin HTTP/1.1 connection limit: more does not help once the
-  // pool is saturated and can slow the page's other requests.
-  const BATCH = 6
-  for (let i = 0; i < imgs.length; i += BATCH) {
-    const group = imgs.slice(i, i + BATCH).map(processImg)
-    await Promise.allSettled(group)
-  }
+  if (imgs.length) await processAssets(imgs, processImg)
 
   // #341: SVG <image href="https://..."> (Highcharts, D3). No placeholder on failure: the
   // href stays as it was and the rasterizer draws nothing there.
@@ -168,8 +163,5 @@ export async function inlineImages(clone, options = {}, session = null) {
       if (typeof el.removeAttributeNS === 'function') el.removeAttributeNS(XLINK_NS, 'href')
     }
   }
-  for (let i = 0; i < svgImages.length; i += BATCH) {
-    const group = svgImages.slice(i, i + BATCH).map(processSvgImage)
-    await Promise.allSettled(group)
-  }
+  if (svgImages.length) await processAssets(svgImages, processSvgImage)
 }

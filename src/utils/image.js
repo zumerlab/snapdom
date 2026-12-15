@@ -1,12 +1,28 @@
 /**
- * One background-image layer to a data URL, through the shared cache.background memo.
- * Used by the background pass and the pseudo pass.
+ * Image processing and background layer inlining.
  * @module utils/image
  */
 
 import { cache } from '../core/cache'
 import { extractURL, safeEncodeURI, resolveURL, resolveImageSetURL } from './helpers'
 import { snapFetch } from '../modules/snapFetch'
+
+// Keep up to six fetches or encodes busy. A slow asset holds only its own
+// slot. Inline images and cache hits finish synchronously without taking one.
+export function processAssets(items, process) {
+  let next = 0
+  async function worker() {
+    while (next < items.length) {
+      try {
+        const pending = process(items[next++])
+        if (pending) await pending
+      } catch { /* one failed asset must not skip the rest */ }
+    }
+  }
+  const workers = []
+  while (next < items.length && workers.length < 6) workers.push(worker())
+  return Promise.all(workers)
+}
 
 /**
  * Inline one background-image layer as `url("data:…")`.
