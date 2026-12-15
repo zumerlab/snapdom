@@ -2,6 +2,43 @@
 
 All notable changes to this project will be documented in this file. 
 
+#### [v3.10.2](https://github.com/zumerlab/snapdom/compare/v3.10.1...v3.10.2)
+
+> 15 December 2026
+
+**Fixes**
+
+- **clip:** a frozen sticky row group lands on its cells in WebKit and keeps its background to them [`#619`](https://github.com/zumerlab/snapdom/pull/619)
+- **clip:** a frozen box stays in its stacking context [`#617`](https://github.com/zumerlab/snapdom/pull/617)
+- **clip:** the freeze pass leaves the top layer whole, places sticky row groups and skips display: contents boxes [`36e96b1`](https://github.com/zumerlab/snapdom/commit/36e96b193866501e4ddfd61dada38f9a1dfb9cb6)
+- **core:** a list item inside a captured wrapper keeps its number (#615). [`90afe0d`](https://github.com/zumerlab/snapdom/commit/90afe0d3396453db8bfa4a3f00d12b46678888ff)
+- **text:** preserve clamped text in stretched grids [`fbeee39`](https://github.com/zumerlab/snapdom/commit/fbeee393b4d342df97562a00c75cb696e2e5cf5b)
+- **vector:** a husk of the frosted backdrop copy is not reported as lost content [`ba66016`](https://github.com/zumerlab/snapdom/commit/ba660163eabfa51b0f8b80e415214d857216072e)
+- **counters:** respect reversed list numbering [`86379a3`](https://github.com/zumerlab/snapdom/commit/86379a379e15a587b431b40638fdaf0df09f69c6)
+- **background:** align fixed layers with the viewport [`b27f57a`](https://github.com/zumerlab/snapdom/commit/b27f57a3e113f5aa58e96d4c8d8303a8915f7f11)
+
+**Performance**
+
+- **clone:** reuse native control glyphs [`7e5ced7`](https://github.com/zumerlab/snapdom/commit/7e5ced79ede9b7cb2d445793c61563a8d456cccc)
+- **images:** refill asset slots as work finishes [`7a66be6`](https://github.com/zumerlab/snapdom/commit/7a66be6ba61785775c723c23dca1c4c86b7973e4)
+
+**Docs**
+
+- explain SnapDiff baselines across browser profiles [`#614`](https://github.com/zumerlab/snapdom/pull/614)
+- **site:** regenerate dates, sitemap and search index [`8ae7989`](https://github.com/zumerlab/snapdom/commit/8ae7989822d802a44ea9443f8c1b89bc3b45ea0d)
+- link PDF and Vector to their repositories [`402c674`](https://github.com/zumerlab/snapdom/commit/402c674d7dad275ee20e9e38f761a276472fd691)
+
+**Tests**
+
+- **visual:** wait for assets and bound network retries [`bd78d2e`](https://github.com/zumerlab/snapdom/commit/bd78d2ea5c60a079b8f4ea2a7108ad60448541d6)
+- **cache:** simulate background failure expiry [`0b4d4e9`](https://github.com/zumerlab/snapdom/commit/0b4d4e9d755ce20c7792f86c1015f6c23619b144)
+
+**Chores**
+
+- PDF and Vector move to their own repositories [`bfb42f5`](https://github.com/zumerlab/snapdom/commit/bfb42f585e3816af020ca5fbf2d638f4846ed8e0)
+- **issues:** send PDF and Vector reports to their repositories [`849c60a`](https://github.com/zumerlab/snapdom/commit/849c60a0388a580e43bf15f59923f268500fc371)
+
+
 #### [v3.10.1](https://github.com/zumerlab/snapdom/compare/v3.10.0...v3.10.1)
 
 > 13 December 2026
