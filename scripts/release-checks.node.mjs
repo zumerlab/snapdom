@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import requireVisual from './require-visual.mjs'
 import { distNeedsBuild } from './ensure-fresh-dist.mjs'
-import { assertVisualBaselineMode } from './visual-policy.mjs'
+import { assertVisualBaselineMode, settleDemo } from './visual-policy.mjs'
 import { loadEnv } from 'vite'
 import { createServer } from 'node:http'
 import { createNetworkGate } from '../vitest.network.mjs'
@@ -75,21 +75,99 @@ test('freshness checks both bundles, source, build config and package version', 
   }
 })
 
-test('network gate tightens on a confirmed mid-run slowdown, not on one slow reading', async t => {
-  // 100KB answered after `delay` ms: 400ms reads ~250KB/s, between the run threshold (120) and
-  // the idle one scaled for three workers (360); 1200ms reads ~83KB/s, below both.
-  let delay = 0
+test('visual readiness waits for an inline import and the font it declares', async () => {
+  const style = { textContent: '@import "/late.css"', sheet: null }
+  const doc = {
+    styleSheets: [], fonts: [], images: [], documentElement: {}, getAnimations: () => [],
+    querySelectorAll: selector => selector === 'style' ? [style] : [],
+  }
+  // Firefox hides the sheet. WebKit exposes it before listing it in styleSheets.
+  // Once listed, it starts a font download without changing page geometry.
+  const steps = [
+    () => { style.sheet = { cssRules: [] } },
+    () => { doc.styleSheets.push(style.sheet); doc.fonts.push({ status: 'loading' }) },
+    () => { doc.fonts[0].status = 'loaded' },
+  ]
+  await settleDemo({ budget: 8000 }, {
+    document: doc,
+    setTimeout(resolve, ms) {
+      if (ms <= 50) steps.shift()()
+      resolve()
+    },
+    requestAnimationFrame(resolve) {
+      assert.equal(doc.fonts[0]?.status, 'loaded')
+      resolve()
+    },
+  })
+})
+
+// Keep real HTTP and body reads. Charge the local server's simulated transfer time
+// to the probe without making CI load (or a developer's NETWORK_GATE) part of the test.
+async function networkFixture(t, options = {}) {
+  const env = process.env
+  const local = { ...env }
+  for (const key of Object.keys(local)) if (key.startsWith('NETWORK_GATE')) delete local[key]
+  process.env = local
+  t.after(() => { process.env = env })
+  let now = 0, delay = 0, code = 200
+  t.mock.method(performance, 'now', () => now)
+  t.mock.method(Date, 'now', () => now)
   const body = Buffer.alloc(100 * 1024)
-  const server = createServer((req, res) => setTimeout(() => res.end(body), delay))
+  const server = createServer((_req, res) => {
+    now += delay
+    res.writeHead(code)
+    res.end(body)
+  })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => server.close())
   const url = `http://127.0.0.1:${server.address().port}/`
-  const gate = createNetworkGate({ payload: [url], warmup: url, workers: 3, ttlMs: 1 })
-  const read = async (ms) => { delay = ms; await new Promise(r => setTimeout(r, 5)); return (await gate.status()).mode }
+  const gate = createNetworkGate({ payload: [url], warmup: url, workers: 3, ttlMs: 1, laneMs: 2000, ...options })
+  async function read(ms, status = 200) {
+    now++
+    delay = ms
+    code = status
+    return (await gate.status()).mode
+  }
+  return { gate, read, advance: ms => { now += ms } }
+}
 
-  assert.equal(await read(0), 'parallel')     // the idle reading before any browser starts
-  assert.equal(await read(400), 'parallel')   // mid-run load is already in the reading
-  assert.equal(await read(1200), 'parallel')  // one slow reading: a CPU spike looks like this
-  assert.equal(await read(1200), 'serial')    // confirmed by the next one
-  assert.equal(await read(0), 'serial')       // and never relaxed inside the run
+test('network gate tightens on a confirmed mid-run slowdown, not on one slow reading', async t => {
+  const { read } = await networkFixture(t)
+  assert.equal(await read(0), 'parallel')
+  assert.equal(await read(400), 'parallel')   // 250KB/s, above 120 under load but below 360 idle
+  assert.equal(await read(1200), 'parallel')  // 83KB/s once could be a CPU spike
+  assert.equal(await read(1200), 'serial')
+  assert.equal(await read(0), 'serial')       // never relaxed inside the run
+})
+
+test('network gate refuses queued and new workers once the serial budget is spent', async t => {
+  const { gate, read, advance } = await networkFixture(t, { laneBudgetMs: 1000 })
+  assert.equal(await read(400), 'serial')
+  const first = await gate.enter()
+  const second = gate.enter()
+  advance(500)
+  assert.equal(gate.leave(first.token), true)
+  const next = await second
+  assert.ok(next.granted && next.token !== first.token)
+  const waiting = [gate.enter(), gate.enter()]
+  advance(500)
+  assert.equal(gate.leave(next.token), true)
+  for (const lease of await Promise.all(waiting)) {
+    assert.equal(lease.granted, false)
+    assert.equal(lease.token, null)
+  }
+  assert.equal((await gate.status()).mode, 'skip')
+  assert.equal((await gate.enter()).granted, false)
+})
+
+test('network gate ignores fast error bodies and stops the queue on confirmed outage', async t => {
+  const { gate, read } = await networkFixture(t)
+  assert.equal(await read(400), 'serial')
+  const first = await gate.enter()
+  const queued = gate.enter()
+  try {
+    assert.equal(await read(1, 503), 'serial')
+    assert.equal(await read(1, 503), 'skip')
+    assert.equal((await queued).granted, false)
+  } finally { gate.leave(first.token) }
 })

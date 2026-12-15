@@ -28,7 +28,7 @@ import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import * as playwright from 'playwright'
-import { skippedVisualDemos } from './visual-policy.mjs'
+import { demoReady, settleDemo, skippedVisualDemos } from './visual-policy.mjs'
 
 const require = createRequire(import.meta.url)
 const { PNG } = require('pngjs')
@@ -51,14 +51,8 @@ const DEMOS = {
   },
   'd-root-transform': { options: { outerTransforms: false } },
   'd-outer-shadows': { options: { outerShadows: true } },
-  'd-compress-codecs': { options: { compress: true }, setup: async () => { try { await window.__ready } catch { /* best-effort */ } } },
+  'd-compress-codecs': { options: { compress: true } },
   'd-compress': { setup: async () => { await Promise.allSettled([...document.querySelectorAll('#target img')].map((im) => im.decode?.())) } },
-  'd10-multi-background-text': { setup: () => until(() => document.querySelector('body > img')) },
-  // Appends its own toSvg capture to the body on load: wait until that image has painted.
-  'd60-saltosdelinea': { setup: async () => { await until(() => document.querySelector('body > img')); await document.querySelector('body > img')?.decode?.().catch(() => {}) } },
-  // Captures itself into #out 100 ms after load: the reference was taken before or after
-  // that canvas by the run (0.00% or 0.75%).
-  'd50-invite-button-canvas': { setup: () => until(() => document.querySelector('#out canvas')) },
   'd12-backgrounds-test': {
     setup: () => until(() => document.querySelector('#output')?.children.length >= document.querySelectorAll('.test-node').length),
   },
@@ -68,12 +62,11 @@ const DEMOS = {
       await Promise.race([new Promise((r) => { try { window.MathJax.Hub.Queue(r) } catch { r() } }), new Promise((r) => setTimeout(r, 8000))])
     },
   },
-  'd454-katex-hide-tail': { setup: () => new Promise((r) => setTimeout(r, 2500)) },
-  'd474-katex-formulas': { setup: () => new Promise((r) => setTimeout(r, 2500)) },
-  'd-crop-pages': { setup: async () => { try { await window.__ready } catch { /* best-effort */ } } },
-  'd489-reconcile-transform': { options: { reconcile: true }, setup: async () => { try { await window.__ready } catch { /* best-effort */ } } },
+  'd489-reconcile-transform': { options: { reconcile: true } },
   'd522-fixed-svg-clip': { target: 'body', options: { clip: 'viewport' }, setup: () => { window.scrollTo(0, 900) } },
   'd523-reconcile-custom-element': { options: { reconcile: true } },
+  // The target fits above the 600 cards. The full page exceeds Firefox's 32767px limit.
+  'd549-clip-long-page': { viewportOnly: true },
   // The suite serves this demo's image from its cross-origin test server; without it the
   // image is the same-origin copy, which still paints.
   'd15-cors-fonts-test': {},
@@ -120,34 +113,6 @@ function serve() {
     } catch { res.writeHead(404); res.end() }
   })
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)))
-}
-
-// Runs in the page: the suite's settle(), condensed. Every wait shares one deadline.
-async function settleInPage(budget) {
-  const deadline = Date.now() + budget
-  const left = () => Math.max(0, deadline - Date.now())
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const sheetsPending = () => {
-    for (const sheet of document.styleSheets) {
-      let rules
-      try { rules = sheet.cssRules } catch { continue }
-      for (const rule of rules) if (rule.type === 3 && !rule.styleSheet) return true
-    }
-    return false
-  }
-  const facesPending = () => [...document.fonts].some((f) => f.status === 'loading')
-  while (Date.now() < deadline && (sheetsPending() || facesPending())) await sleep(Math.min(50, left()))
-  try { await Promise.race([document.fonts.ready, sleep(left())]) } catch { /* best-effort */ }
-  let last = '', stable = 0
-  while (Date.now() < deadline && stable < 3) {
-    await new Promise((r) => requestAnimationFrame(r))
-    const el = document.documentElement
-    const sig = el.scrollWidth + 'x' + el.scrollHeight + 'x' + document.images.length
-    if (sig === last) stable++
-    else { stable = 0; last = sig }
-  }
-  try { for (const a of document.getAnimations()) { a.currentTime = 0; a.pause() } } catch { /* best-effort */ }
-  try { await Promise.race([Promise.allSettled([...document.images].map((im) => im.decode?.())), sleep(left())]) } catch { /* best-effort */ }
 }
 
 const until = `async function until(pred, budget = 8000) {
@@ -240,6 +205,7 @@ function bestOffset(live, cap, backdrop, crop, span, from = [0, 0]) {
   for (const [ox, oy] of order) {
     if (ox < 0 || oy < 0) continue
     const { ratio } = compare(live, cap, ox, oy, backdrop, crop, 2)
+    if (ratio === 0) return [ox, oy]
     if (ratio < score) { score = ratio; best = [ox, oy] }
   }
   return best || [Math.max(0, from[0]), Math.max(0, from[1])]
@@ -265,23 +231,26 @@ function cropPng(src, x, y, w, h, backdrop) {
 const SNAPDOM_ENGINE = process.env.SNAPDOM_ENGINE || null
 
 async function runEngine(name, demos, base) {
-  const browser = await playwright[name].launch(SNAPDOM_ENGINE && name === 'chromium' ? (process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }) : {})
+  const launchOptions = SNAPDOM_ENGINE && name === 'chromium' ? (process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }) : {}
+  let browser
   const rows = []
   await mkdir(join(OUT, name), { recursive: true })
   for (const demo of demos) {
     const conf = DEMOS[demo] || {}
     const row = { demo, engine: name, limit: LIMITS[demo] || null }
-    const page = await browser.newPage({ viewport: { width: 1280, height: 1024 }, deviceScaleFactor: 1 })
-    // A capture that never settles must cost one demo, not the run.
+    browser ??= await playwright[name].launch(launchOptions)
+    // WebKit can stall opening or closing a page after a navigation timeout.
+    // Bound the entire page lifetime and discard a stuck browser before continuing.
     let timer
     const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('demo timed out after 90 s')), 90_000) })
     try {
       await Promise.race([timeout, runDemo()])
     } catch (e) {
       row.error = String(e?.message || e).split('\n')[0].slice(0, 200)
+      await browser.close()
+      browser = null
     } finally {
       clearTimeout(timer)
-      await page.close().catch(() => {})
     }
     rows.push(row)
     const pct = row.error ? 'ERROR ' + row.error : (100 * row.ratio).toFixed(2) + '%'
@@ -289,20 +258,24 @@ async function runEngine(name, demos, base) {
     continue
 
     async function runDemo() {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 1024 }, deviceScaleFactor: 1 })
       await page.goto(`${base}/demos/${demo}.html`, { waitUntil: 'load', timeout: 30000 })
-      await page.evaluate(settleInPage, 8000)
+      await page.evaluate(settleDemo, { budget: 8000, ready: demoReady[demo] })
       if (conf.setup) {
         await page.evaluate(`(async () => { ${until}; await (${conf.setup.toString()})() })()`)
-        await page.evaluate(settleInPage, 8000)
+        await page.evaluate(settleDemo, { budget: 8000 })
       }
       await page.addScriptTag({ path: join(ROOT, 'dist/snapdom.js') })
       // The reference first: nothing the capture does can then reach the screenshot.
-      const shot = PNG.sync.read(await page.screenshot({ fullPage: true, animations: 'disabled' }))
+      const shot = PNG.sync.read(await page.screenshot({ fullPage: !conf.viewportOnly, animations: 'disabled' }))
       const options = { dpr: 1, scale: 1, embedFonts: true, ...(SNAPDOM_ENGINE && { engine: SNAPDOM_ENGINE }), ...conf.options }
       const r = await page.evaluate(captureInPage, { target: conf.target || null, options })
       if (r.svg) row.svgFallback = true
       const cap = PNG.sync.read(Buffer.from(r.url.split(',')[1], 'base64'))
       const crop = { x: Math.round(r.rect.x), y: Math.round(r.rect.y), width: Math.round(r.rect.width), height: Math.round(r.rect.height) }
+      if (conf.viewportOnly && (crop.x < 0 || crop.y < 0 || crop.x + crop.width > shot.width || crop.y + crop.height > shot.height)) {
+        throw new Error('The reference viewport does not contain the entire target')
+      }
       const z = r.zoom && Math.abs(r.zoom - 1) > 0.01 ? r.zoom : 1
       let ox = Math.max(0, Math.round((r.meta?.contentX || 0) * z)), oy = Math.max(0, Math.round((r.meta?.contentY || 0) * z))
       // A transformed root's meta origin is its untransformed box, the reference is the
@@ -327,9 +300,10 @@ async function runEngine(name, demos, base) {
         await writeFile(join(OUT, name, `${demo}.capture.png`), PNG.sync.write(cropPng(cap, ox, oy, w, h, r.backdrop)))
         await writeFile(join(OUT, name, `${demo}.diff.png`), PNG.sync.write(diff))
       }
+      await page.close()
     }
   }
-  await browser.close()
+  await browser?.close()
   return rows
 }
 

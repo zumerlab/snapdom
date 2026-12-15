@@ -39,7 +39,7 @@
 //   NETWORK_GATE_URLS             comma-separated payload URLs instead of the default batch
 //   NETWORK_GATE_FAST_KBPS / NETWORK_GATE_MIN_KBPS   tier thresholds, in KB/s
 //   NETWORK_GATE_BUDGET_MS / NETWORK_GATE_WARMUP_MS / NETWORK_GATE_TTL_MS
-//   NETWORK_GATE_LANE_BUDGET_MS   total seconds the serial lane may cost the whole run
+//   NETWORK_GATE_LANE_BUDGET_MS   total milliseconds the serial lane may cost the whole run
 
 // Pinned so the probe measures the connection rather than whatever the CDN serves today.
 const KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.16.9/dist'
@@ -71,6 +71,11 @@ async function timedFetch(url, budgetMs, drain) {
     const res = await fetch(url, { cache: 'no-store', signal: controller.signal })
     // The payload IS what is being measured, so it is timed to the last byte. The warmup
     // only has to prove the host answers, so it drops the body instead of paying for it.
+    // A CDN error page is not a font, even if its body arrived quickly.
+    if (drain && !res.ok) {
+      await res.body?.cancel()
+      return null
+    }
     const body = drain ? await res.arrayBuffer() : await res.body?.cancel().catch(() => {})
     return { ms: performance.now() - started, bytes: drain ? body.byteLength : 0 }
   } catch {
@@ -179,8 +184,10 @@ export function createNetworkGate(options = {}) {
     leases.delete(token)
     laneSpentMs += Date.now() - lease.at
     laneServed++
-    const next = waiting.shift()
-    if (next) next.grant()
+    // Charge the turn before handing the lane to an already queued browser.
+    if (laneSpentMs >= laneBudgetMs) {
+      ratchet('skip', `serial lane spent its ${Math.round(laneBudgetMs / 1000)}s budget on ${laneServed} tests`)
+    } else waiting.shift()?.grant()
     return true
   }
 
@@ -197,12 +204,6 @@ export function createNetworkGate(options = {}) {
     if (mode === 'skip') return Promise.resolve({ granted: false, token: null, waitedMs: 0 })
     if (mode !== 'serial') return Promise.resolve({ granted: true, token: null })
 
-    // Budget spent: stop serialising and start skipping, for the rest of the run.
-    if (laneSpentMs >= laneBudgetMs) {
-      ratchet('skip', `serial lane spent its ${Math.round(laneBudgetMs / 1000)}s budget on ${laneServed} tests`)
-      return Promise.resolve({ granted: false, token: null, waitedMs: 0, spentMs: laneSpentMs })
-    }
-
     if (leases.size === 0) return Promise.resolve({ granted: true, token: grantToken() })
 
     // Refuse now instead of after a long timer when the queue cannot clear in time anyway.
@@ -215,10 +216,14 @@ export function createNetworkGate(options = {}) {
     return new Promise((resolve) => {
       const entry = {
         grant: () => { clearTimeout(entry.timer); resolve({ granted: true, token: grantToken() }) },
+        refuse: () => {
+          clearTimeout(entry.timer)
+          resolve({ granted: false, token: null, waitedMs: Date.now() - queuedAt, ahead })
+        },
         timer: setTimeout(() => {
           const i = waiting.indexOf(entry)
           if (i >= 0) waiting.splice(i, 1)
-          resolve({ granted: false, token: null, waitedMs: Date.now() - queuedAt, ahead })
+          entry.refuse()
         }, maxWaitMs),
       }
       waiting.push(entry)
@@ -259,6 +264,7 @@ export function createNetworkGate(options = {}) {
     const next = strictest(mode, nextMode)
     if (next === mode) return
     mode = next
+    if (mode === 'skip') for (const entry of waiting.splice(0)) entry.refuse()
     cached = { kbps: cached?.kbps ?? 0, ...cached, mode, reading, at: Date.now() }
   }
 
@@ -272,13 +278,14 @@ export function createNetworkGate(options = {}) {
     // run really saturates stays slow and is confirmed one TTL later.
     const asked = idle ? reading.mode : MODES[Math.min(MODES.indexOf(reading.mode), MODES.indexOf(lastAsked ?? 'parallel'))]
     if (!idle) lastAsked = reading.mode
-    mode = strictest(mode, asked)
+    if (mode === 'skip') return cached // the lane ran out while measuring
+    ratchet(asked, reading.reading)
     cached = { ...reading, mode, at: Date.now() }
     return cached
   }
 
   async function status() {
-    if (forcedMode) return { mode: forcedMode, kbps: 0, reading: `forced by NETWORK_GATE=${forcedMode}`, at: Date.now() }
+    if (forcedMode && mode === forcedMode) return { mode: forcedMode, kbps: 0, reading: `forced by NETWORK_GATE=${forcedMode}`, at: Date.now() }
     // Nothing to learn once it has ratcheted all the way: stop probing a dead link.
     if (mode === 'skip') return cached ?? { mode, kbps: 0, reading: 'serial lane budget spent', at: Date.now() }
     if (cached && Date.now() - cached.at < ttlMs) return cached
