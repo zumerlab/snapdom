@@ -265,6 +265,8 @@ async function freezeFixedBackground(srcNode, cloneNode, style) {
   const layers = splitBackgroundImage(cloneNode.style.backgroundImage || style.getPropertyValue('background-image') || '')
   const sizes = (cloneNode.style.backgroundSize || style.getPropertyValue('background-size') || 'auto').split(',').map(s => s.trim())
   const positions = (cloneNode.style.backgroundPosition || style.getPropertyValue('background-position') || '0% 0%').split(',').map(s => s.trim())
+  const origins = style.getPropertyValue('background-origin').split(',').map(s => s.trim())
+  const outOrigins = layers.map((_, i) => origins[i % origins.length])
   const outSizes = []
   const outPositions = []
   for (let i = 0; i < layers.length; i++) {
@@ -296,10 +298,14 @@ async function freezeFixedBackground(srcNode, cloneNode, style) {
     const px = comp(posParts[0] || '0%', vw, resolved.w)
     const py = comp(posParts[1] || posParts[0] || '0%', vh, resolved.h)
     if (px === undefined || py === undefined) { outSizes.push(size); outPositions.push(pos); continue }
+    // rect starts at the border edge. Once scrolled, a padding/content origin
+    // would add the border/padding a second time. Leave the paint clip alone.
+    outOrigins[i] = 'border-box'
     outSizes.push(`${limitPx(resolved.w)}px ${limitPx(resolved.h)}px`)
     outPositions.push(`${limitPx(px - rect.left)}px ${limitPx(py - rect.top)}px`)
   }
   cloneNode.style.setProperty('background-size', outSizes.join(', '))
+  cloneNode.style.setProperty('background-origin', outOrigins.join(', '))
   cloneNode.style.setProperty('background-position', outPositions.join(', '))
   cloneNode.style.setProperty('background-attachment', attachments.map(() => 'scroll').join(', '))
 }

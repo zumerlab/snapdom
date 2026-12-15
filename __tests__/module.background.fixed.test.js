@@ -16,6 +16,33 @@ function bigPng(w, h) {
 describe('background-attachment: fixed freeze', () => {
   afterEach(() => { document.body.innerHTML = '' })
 
+  it.each(['border-box', 'padding-box', 'content-box'])('anchors a fixed gradient at the viewport with %s', async origin => {
+    const el = document.createElement('div')
+    el.style.cssText = 'position:absolute;left:40px;top:20px;width:100px;height:60px;border:10px solid black;padding:6px;' +
+      'background-image:linear-gradient(90deg,red 100px,blue 100px);background-attachment:fixed;' +
+      `background-origin:${origin}`
+    document.body.appendChild(el)
+    const canvas = await snapdom.toCanvas(el, { dpr: 1 })
+    // The viewport's x=100 is the element's x=60 regardless of its box model.
+    const pair = canvas.getContext('2d').getImageData(59, 40, 2, 1)
+    // WebKit can paint red as (254, 1, 0). The edge must still fall between these two pixels.
+    const expected = [255, 0, 0, 255, 0, 0, 255, 255]
+    expect([...pair.data].every((v, i) => Math.abs(v - expected[i]) <= 2)).toBe(true)
+  })
+
+  it('preserves scroll origins and clips between repeated fixed layers', async () => {
+    const el = document.createElement('div')
+    el.id = 'mixed-layers'
+    el.style.cssText = 'width:100px;height:80px;background-image:linear-gradient(red,blue),linear-gradient(gold,green),linear-gradient(white,black);' +
+      'background-attachment:fixed,scroll;background-origin:content-box;background-clip:padding-box'
+    document.body.appendChild(el)
+    const result = await snapdom(el)
+    const svg = new DOMParser().parseFromString(decodeURIComponent(result.url.split(',')[1]), 'image/svg+xml')
+    const style = svg.querySelector('#mixed-layers').style
+    expect(style.backgroundOrigin).toBe('border-box, content-box, border-box')
+    expect(style.backgroundClip).toContain('padding-box')
+  })
+
   it('cover+fixed layer becomes scroll with viewport-resolved px size and element-local position', async () => {
     const el = document.createElement('div')
     el.style.cssText = `width:200px;height:120px;background-image:url("${bigPng(800, 600)}");` +
