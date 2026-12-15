@@ -2,7 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://snapdom.dev/</loc>
-    <lastmod>2026-11-13</lastmod>
+    <lastmod>2026-12-13</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/blog/</loc>
@@ -18,11 +18,11 @@
   </url>
   <url>
     <loc>https://snapdom.dev/blog/html-to-editable-svg-figma/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-14</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/blog/huge-page-mosaic/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/blog/painting-without-canvas/</loc>
@@ -30,7 +30,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/blog/snapdom-pdf-vs-html2canvas-jspdf/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-14</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/blog/snapdom-v3/</loc>
@@ -42,15 +42,15 @@
   </url>
   <url>
     <loc>https://snapdom.dev/compare/dom-to-image/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/compare/html-to-image/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/compare/html2canvas/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-17</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/compare/live/</loc>
@@ -58,7 +58,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/compare/modern-screenshot/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/compare/playwright/</loc>
@@ -86,15 +86,15 @@
   </url>
   <url>
     <loc>https://snapdom.dev/docs/options/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-06</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/docs/plugins/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-17</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/ecosystem/</loc>
-    <lastmod>2026-11-13</lastmod>
+    <lastmod>2026-12-13</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/guides/angular/</loc>
@@ -126,7 +126,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/capture-before-pdf/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/capture-cross-origin-images/</loc>
@@ -134,43 +134,43 @@
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/capture-element-without-puppeteer/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/capture-full-page/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/capture-iframe/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/capture-shadow-dom/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/export-chart-as-svg/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/export-dashboard-as-image/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/export-invoice-as-image/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/export-react-component-as-image/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/generate-social-card-from-html/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/high-resolution-element/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/html-in-canvas/</loc>
@@ -178,7 +178,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/html-to-canvas/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/html-to-png/</loc>
@@ -186,11 +186,11 @@
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/html-to-svg/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/migrate-from-html2canvas/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/pdf-cross-origin-images/</loc>
@@ -198,7 +198,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/save-chart-js-as-png/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/screenshot-a-div/</loc>
@@ -206,11 +206,11 @@
   </url>
   <url>
     <loc>https://snapdom.dev/how-to/visual-regression-screenshot/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/labs/ascii-mirror/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/labs/capture-stages/</loc>
@@ -226,15 +226,15 @@
   </url>
   <url>
     <loc>https://snapdom.dev/labs/paint-canvas/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/labs/stop-motion/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/labs/target-range/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/labs/video-overlay/</loc>
@@ -242,11 +242,11 @@
   </url>
   <url>
     <loc>https://snapdom.dev/labs/webgl-live-mirror/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/labs/webgl-seamless-dom/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-10</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/labs/webgl-shatter/</loc>
@@ -262,7 +262,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/</loc>
-    <lastmod>2026-11-10</lastmod>
+    <lastmod>2026-12-01</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/agent-map/</loc>
@@ -294,11 +294,11 @@
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/jxl/</loc>
-    <lastmod>2026-11-10</lastmod>
+    <lastmod>2026-12-13</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/pdf/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-14</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/redact-inputs/</loc>
@@ -318,7 +318,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/vector/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-14</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/video-export/</loc>
@@ -326,11 +326,11 @@
   </url>
   <url>
     <loc>https://snapdom.dev/showcase/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-11-17</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/snapstudio/</loc>
-    <lastmod>2026-11-13</lastmod>
+    <lastmod>2026-12-13</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/snapstudio/privacy/</loc>
@@ -338,7 +338,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/tools/snapdiff/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-13</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/tools/snapeye/</loc>
