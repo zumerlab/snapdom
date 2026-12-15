@@ -5,7 +5,7 @@ import { isDocument } from '../utils/helpers.js'
  * - Supports counter(name[, style]) and counters(name, sep[, style])
  * - counter-reset push vs replace (push if parent has that counter, replace otherwise)
  * - Carries state across siblings in document order
- * - Simple OL/UL indexing (start, li[value]); reversed not handled intentionally
+ * - OL/UL indexing (start, reversed, li[value])
  *
  * @module counter
  */
@@ -110,14 +110,19 @@ export function counterPairs(decl, dflt) {
  */
 export function listItemOrdinals(root) {
   const list = !root.matches('ol,ul,menu') && root.parentElement?.closest('ol,ul,menu')
-  if (!list) return null
+  return list ? numberList(list, root) : null
+}
+
+/** A partial clone needs just the overrides. Generated content needs every
+ * ordinal of a reversed list, including the ones its native marker gets right. */
+function numberList(list, root) {
   const ordered = list.tagName === 'OL'
   const reversed = ordered && list.hasAttribute('reversed')
   const start = ordered ? parseInt(list.getAttribute('start'), 10) : NaN
   const countAll = reversed && !Number.isFinite(start)
   const items = []
   for (const li of list.querySelectorAll('li')) {
-    const inside = root.contains(li)
+    const inside = !root || root.contains(li)
     if (!inside && !countAll && (root.compareDocumentPosition(li) & 4)) break
     if (li.parentElement.closest('ol,ul,menu') !== list) continue
     const cs = getComputedStyle(li)
@@ -133,7 +138,7 @@ export function listItemOrdinals(root) {
     n = Number.isFinite(own) ? own : n + step
     if (!inside) continue
     // An author counter-set rides on the clone; anything else counts on by one there.
-    if (!authored && n !== counted + 1) out.set(li, n)
+    if (!root || (!authored && n !== counted + 1)) out.set(li, n)
     counted = n
   }
   return out
@@ -208,15 +213,23 @@ export function buildCounterContext(root) {
 
     // list-item for LI in OL/UL (start, li[value])
     try {
-      if (cs?.display === 'list-item' && isLi(el)) {
+      if (isLi(el) && cs?.display.includes('list-item')) {
         // Its list, not its parent: an <li> in a wrapper <div> numbers on from its <ol> (#615).
         const p = el.parentElement?.closest('ol,ul,menu') || el.parentElement
-        const previous = p && listOrdinals.get(p)
-        const start = p?.tagName === 'OL' ? parseInt(p.getAttribute('start'), 10) : NaN
-        let idx = previous === undefined ? (Number.isFinite(start) ? start : 1) : previous + 1
-        const own = p?.tagName === 'OL' ? parseInt(el.getAttribute('value'), 10) : NaN
-        if (Number.isFinite(own)) idx = own
-        if (p) listOrdinals.set(p, idx)
+        let previous = p && listOrdinals.get(p)
+        let idx
+        if (p?.reversed) {
+          // The implicit start depends on later items. Resolve the list once.
+          if (!previous) listOrdinals.set(p, previous = numberList(p))
+          idx = previous.get(el)
+          if (idx === undefined) return map
+        } else {
+          const start = p?.tagName === 'OL' ? parseInt(p.getAttribute('start'), 10) : NaN
+          idx = previous === undefined ? (Number.isFinite(start) ? start : 1) : previous + 1
+          const own = p?.tagName === 'OL' ? parseInt(el.getAttribute('value'), 10) : NaN
+          if (Number.isFinite(own)) idx = own
+          if (p) listOrdinals.set(p, idx)
+        }
         const s = map.get('list-item') || []
         if (s.length === 0) s.push(0)
         s[s.length - 1] = idx
