@@ -29,6 +29,24 @@ describe('deepClone – extra coverage', () => {
     expect(c).not.toBe(t)
   })
 
+  it('does not replay inline image handlers while a blank canvas delays afterClone (#621)', async () => {
+    const host = document.createElement('div')
+    host.innerHTML = '<img width="8" height="8"><canvas width="20" height="20"></canvas>'
+    const img = host.firstChild
+    img.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=='
+    await img.decode()
+    img.setAttribute('onload', 'this.dataset.fired = "load"')
+    img.setAttribute('onerror', 'this.dataset.fired = "error"')
+
+    const copy = (await deepClone(host, session, {})).firstChild
+    await copy.decode()
+    expect(copy.dataset.fired).toBeUndefined()
+    expect(copy.hasAttribute('onload')).toBe(false)
+    expect(copy.hasAttribute('onerror')).toBe(false)
+    expect(img.hasAttribute('onload')).toBe(true)
+    expect(img.hasAttribute('onerror')).toBe(true)
+  })
+
   it('freezes a responsive candidate before currentSrc loads and strips srcset/sizes', async () => {
     const img = document.createElement('img')
     // An inline fallback must not hide the responsive candidates.

@@ -375,6 +375,13 @@ export function isOutsideClip(node, clip) {
   return true
 }
 
+// An <img> starts loading on cloneNode. Its events can beat afterClone while a sibling
+// canvas waits for a frame (#621). Disarm the copy before yielding, even for a husk.
+function clearImageHandlers(img) {
+  img.removeAttribute('onload')
+  img.removeAttribute('onerror')
+}
+
 /** Stand-in for a culled subtree, the shallow clone emptied. finishClipHusks sets its box
  *  once the whole tree is cloned and its culled siblings are known. Deliberately NOT
  *  registered in sessionCache.nodeMap so the pseudo/background walkers skip the pruned
@@ -383,6 +390,7 @@ export function isOutsideClip(node, clip) {
 export function makeClipHusk(node, clip, from = node) {
   const husk = from.cloneNode(false)
   if (node.tagName === 'IMG') {
+    clearImageHandlers(husk)
     husk.removeAttribute('src')
     husk.removeAttribute('srcset')
     husk.removeAttribute('sizes')
@@ -854,6 +862,7 @@ export async function deepClone(node, sessionCache, options) {
       getStyle(node).display === 'none') {
     const shell = node.cloneNode(false)
     if (node.tagName === 'IMG') {
+      clearImageHandlers(shell)
       shell.removeAttribute('src')
       shell.removeAttribute('srcset')
     }
@@ -900,6 +909,7 @@ export async function deepClone(node, sessionCache, options) {
 
   if (node.getAttribute('data-capture') === 'placeholder') {
     const clone2 = node.cloneNode(false)
+    if (node.tagName === 'IMG') clearImageHandlers(clone2)
     sessionCache.nodeMap.set(clone2, node)
     inlineAllStyles(node, clone2, sessionCache, options)
     const placeholder = document.createElement('div')
@@ -915,6 +925,7 @@ export async function deepClone(node, sessionCache, options) {
     resolveCSSVars(node, clone)
     sessionCache.nodeMap.set(clone, node)
     if (node.tagName === 'IMG') {
+      clearImageHandlers(clone)
       freezeImgSrcset(node, clone, options)
       // Record the pre-transform size, the fallback when inlining fails. #498: keep it
       // fractional: a `min-width` rounded up (25.6px to 26px) beats the frozen `width` and wraps
