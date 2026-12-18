@@ -341,6 +341,37 @@ describe('embedCustomFonts - nearest weight fallback & ranges', () => {
 
 /* ----------------- Exclude knobs ------------------ */
 describe('embedCustomFonts - exclude by families/domains/subsets', () => {
+  it('skips an excluded stylesheet before fetching it, and matches host substrings on imports and files (#626)', async () => {
+    const doc = document.implementation.createHTMLDocument()
+    const href = 'https://fonts.googleapis.com/css2?family=Rubik'
+    doc.head.innerHTML = `<link rel="stylesheet" href="${href}">`
+    const opts = { doc, required: req('Rubik__400__normal__100'), usedCodepoints: cps('A') }
+    await embedCustomFonts({ ...opts, exclude: { domains: ['fonts.googleapis.com', 'fonts.gstatic.com'] } })
+    expect(snapFetch).not.toHaveBeenCalled()
+
+    snapFetch.mockResolvedValueOnce({ ok: true, data: `
+      @import "https://fonts.gstatic.com/import.css";
+      @font-face{font-family:Rubik;src:url(https://fonts.gstatic.com/r.woff2)}
+    ` })
+    const css = await embedCustomFonts({ ...opts, exclude: { domains: ['Gstatic.com'] } })
+    expect(snapFetch.mock.calls.map(([url]) => url)).toEqual([href])
+    expect(css).not.toContain('Rubik')
+  })
+
+  it('checks only the host for temporary import links and explicit sources (#626)', async () => {
+    const doc = document.implementation.createHTMLDocument()
+    doc.head.innerHTML = '<base href="https://example.net/"><style>@import "https://cdn.example.org/fonts.css";</style>'
+    Object.defineProperty(doc, 'fonts', { value: [{ family: 'Test', status: 'loaded', _snapdomSrc: 'https://cdn.example.org/a.woff2' }] })
+    const allowed = 'https://example.net/example.org/b.woff2'
+    // A relative localFonts URL goes straight to fetch in the caller's window.
+    const css = await embedCustomFonts({
+      doc, required: req('Test__400__normal__100'), exclude: { domains: ['example.org', location.hostname] },
+      localFonts: [{ family: 'Test', src: 'c.woff2' }, { family: 'Test', src: allowed }]
+    })
+    expect(snapFetch.mock.calls.map(([url]) => url)).toEqual([allowed])
+    expect(css).toContain('Test')
+  })
+
   it('excludes by family name', async () => {
     addStyle(`@font-face{
       font-family:'Excluded';

@@ -19,6 +19,15 @@ export function extractURL(value) {
   return url
 }
 
+/** excludeFonts.domains matches the host alone, for both stylesheet and file requests (#626). */
+export function excludedFontURL(url, domains, base) {
+  if (!domains?.length || url.startsWith('data:')) return false
+  try {
+    const host = new URL(url, base).host.toLowerCase()
+    return domains.some(d => d && host.includes(String(d).toLowerCase()))
+  } catch { return false }
+}
+
 /** Raster/vector types every target engine decodes; anything else (jxl, tiff…) the
  *  browser's own type-support step would skip. Shared by image-set() and <source type>. */
 export const SUPPORTED_IMAGE_MIME = /^image\/(jpeg|jpg|png|gif|webp|avif|apng|svg\+xml|bmp|x-icon|vnd\.microsoft\.icon)\s*(;|$)/i

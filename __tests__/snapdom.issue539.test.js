@@ -71,7 +71,8 @@ it.each([false, true])('uses fetched cross-origin rules and keeps safe diff enab
   await new Promise((resolve, reject) => { link.onload = resolve; link.onerror = reject; link.href = href })
   expect(() => link.sheet.cssRules).toThrow()
   const root = scene()
-  // Trigger the copy fetch and wait for its epoch invalidation, rather than a fixed delay.
+  // Only a capture knows which sheets it may fetch (#626). Wait for the copy's epoch bump.
+  await snapdom(root, { embedFonts: false })
   await expect.poll(() => universeFor(root), { timeout: 5000 }).not.toBeNull()
   await recapture(root, !relational)
 })

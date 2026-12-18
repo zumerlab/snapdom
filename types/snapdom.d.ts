@@ -98,7 +98,7 @@ export interface LocalFont {
 export interface ExcludeFonts {
   /** Case-insensitive family names to skip (non-icon only). */
   families?: string[];
-  /** Host substrings to skip (e.g., "fonts.gstatic.com"). */
+  /** Case-insensitive host substrings to skip for stylesheet and font file requests (e.g., "gstatic.com"). */
   domains?: string[];
   /** Unicode-range subset tags to skip (e.g., "cyrillic-ext"). */
   subsets?: string[];

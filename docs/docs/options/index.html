@@ -210,13 +210,14 @@ await snapdom.toSvg(element, {
   embedFonts: true,
   excludeFonts: {
     families: ['Noto Serif', 'SomeHeavyFont'],     // skip by family name
+    domains: ['fonts.googleapis.com', 'gstatic.com'],
     subsets: ['cyrillic-ext']                      // skip by unicode-range subset tag
   }
 });</pre>
       <p><em>Notes</em></p>
       <ul>
         <li><code>excludeFonts</code> applies to text-font embedding, not the icon-font rendering path.</li>
-        <li>Matching is case-insensitive for <code>families</code>. Hosts are matched by substring against the resolved URL.</li>
+        <li>Matching is case-insensitive for <code>families</code> and <code>domains</code>. SnapDOM skips stylesheet and font file requests whose host contains a listed substring, even when <code>fontStylesheetDomains</code> allows that host.</li>
       </ul>
     </section>
 

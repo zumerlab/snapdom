@@ -15,7 +15,7 @@
  * @module changes
  */
 
-import { shadowHost } from '../utils/index.js'
+import { excludedFontURL, shadowHost } from '../utils/helpers.js'
 import { scanAuthorStyles, sheetCensus } from '../modules/styleScan.js'
 import { isInternalNode, isSelfWrite } from '../utils/ownership.js'
 import { snapFetch } from '../modules/snapFetch.js'
@@ -505,28 +505,6 @@ const universeCache = new WeakMap()
 /** href to the rules of a parsed copy, or null while it loads or when it cannot be read. */
 const crossOriginCopies = new Map()
 
-/** Read a cross-origin sheet through a fetched copy, which lands later and bumps both epochs.
- *  One unreadable sheet (a Google Fonts <link>) turns off the universe, the pseudo gates, the
- *  share and stamp narrowing, so a ticking counter re-captured every memo. A copy with @import
- *  stays unreliable: replaceSync drops those rules.
- *  Pinned by __tests__/module.styles.crossOriginScan.test.js.
- *  @param {CSSStyleSheet} sheet
- *  @returns {CSSRuleList|null} */
-function crossOriginRules(sheet) {
-  const href = sheet.href
-  if (!href || typeof CSSStyleSheet !== 'function') return null
-  if (crossOriginCopies.has(href)) return crossOriginCopies.get(href)
-  crossOriginCopies.set(href, null)
-  snapFetch(href, { as: 'text' }).then((res) => {
-    if (!res.ok || typeof res.data !== 'string' || /@import/i.test(res.data)) return
-    const copy = new CSSStyleSheet()
-    copy.replaceSync(res.data)
-    crossOriginCopies.set(href, copy.cssRules)
-    bumpEnv()
-  }).catch(() => { })
-  return null
-}
-
 /**
  * Rules a scan may read per element captured so far in its document. The scan costs by the
  * rule and saves by the element it prunes, so a document is scanned once its captures can pay
@@ -568,6 +546,14 @@ export function noteCaptured(doc, elements) {
 export function scanFor(doc) {
   let rec = universeCache.get(doc)
   if (!rec || rec.epoch !== epoch) {
+    // A mutation observer can run the scan before a capture. Both walks stop at the first
+    // unreadable sheet. Only the capture pinning the scan knows which hosts it may fetch (#626).
+    let missingSheet
+    const crossOriginRules = ({ href }) => {
+      const rules = crossOriginCopies.get(href)
+      if (rules === undefined) missingSheet = href
+      return rules
+    }
     // The epoch moves on any DOM mutation, and most touch no stylesheet. While env stands (no
     // <style>/<link> node changed, no `invalidate`) an equal census is an equal scan. The CSSOM
     // edits the census cannot see (sheetCensus lists them) need `invalidate: true`.
@@ -578,7 +564,7 @@ export function scanFor(doc) {
       return rec
     }
     const prev = rec && rec.universe
-    rec = { epoch, env, census, ...scanAuthorStyles(doc, crossOriginRules, (captured.get(doc) || 0) * SCAN_RULES_PER_ELEMENT) }
+    rec = { epoch, env, census, ...scanAuthorStyles(doc, crossOriginRules, (captured.get(doc) || 0) * SCAN_RULES_PER_ELEMENT), missingSheet }
     // A re-scan that finds the same props keeps the previous Set: its identity keys the base
     // reset memo (assembleCaptureCSS) and any DOM mutation bumps the epoch, so a new Set per
     // scan would rebuild the reset (0.12-0.65 ms) on every capture of a live page.
@@ -605,6 +591,21 @@ export function scanOf(doc, session) {
     session.scan = scanFor(doc)
     // getSnapshot stores it: a snapshot read under a pin the page moved past is stale next time.
     session.scanEnv = env
+    // One unreadable sheet turns off the universe, pseudo gates, share and stamp narrowing.
+    // Fetch a copy once for later scans. @import stays unreliable: replaceSync drops those rules.
+    // Pinned by __tests__/module.styles.crossOriginScan.test.js.
+    const href = session.scan.missingSheet
+    if (href && typeof CSSStyleSheet === 'function' && !crossOriginCopies.has(href) &&
+        !excludedFontURL(href, session.options?.excludeFonts?.domains)) {
+      crossOriginCopies.set(href, null)
+      snapFetch(href, { as: 'text' }).then((res) => {
+        if (!res.ok || typeof res.data !== 'string' || /@import/i.test(res.data)) return
+        const copy = new CSSStyleSheet()
+        copy.replaceSync(res.data)
+        crossOriginCopies.set(href, copy.cssRules)
+        bumpEnv()
+      }).catch(() => { })
+    }
   }
   return session.scan
 }

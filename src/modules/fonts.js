@@ -12,7 +12,7 @@
  * @module fonts
  */
 
-import { extractURL } from '../utils/helpers'
+import { excludedFontURL, extractURL } from '../utils/helpers'
 import { getStyle } from '../utils/css.js'
 import { cache } from '../core/cache'
 import { isIconFont, isIconFontStylesheet } from '../modules/iconFonts.js'
@@ -263,9 +263,11 @@ const MAX_IMPORT_DEPTH = 4
  * @param {string} cssText
  * @param {string} ownerHref
  * @param {string} useProxy
+ * @param {boolean} debug
+ * @param {string[]} [domains] - excluded hosts
  * @returns {Promise<string>}
  */
-async function inlineImportsAndRewrite(cssText, ownerHref, useProxy, debug) {
+async function inlineImportsAndRewrite(cssText, ownerHref, useProxy, debug, domains) {
   if (!cssText) return cssText
 
   const visited = new Set()
@@ -288,6 +290,7 @@ async function inlineImportsAndRewrite(cssText, ownerHref, useProxy, debug) {
 
       const rawUrl = (m[2] || m[4] || '').trim()
       const absUrl = normalizeUrl(rawUrl, baseHref)
+      if (excludedFontURL(absUrl, domains)) continue
 
       if (visited.has(absUrl)) {
         debugWarn({ debug }, `Skipped an @import that loops back: ${absUrl}`)
@@ -357,20 +360,6 @@ function unicodeIntersects(used, ranges) {
     for (const [a, b] of ranges) if (cp >= a && cp <= b) return true
   }
   return false
-}
-
-/** The absolute URLs in a `src:` value, data: ones left out.
- *  @param {string} srcValue @param {string} baseHref @returns {string[]} */
-function extractSrcUrls(srcValue, baseHref) {
-  const urls = []
-  if (!srcValue) return urls
-  for (const m of srcValue.matchAll(URL_RE)) {
-    let u = (m[2] || '').trim()
-    if (!u || u.startsWith('data:')) continue
-    if (!/^https?:/i.test(u)) u = normalizeUrl(u, baseHref)
-    urls.push(u)
-  }
-  return urls
 }
 
 /** cache.resource key of a font file that failed to load: `{ n, at, until }`, the failed
@@ -658,27 +647,6 @@ function subsetFromRanges(ranges) {
   return null
 }
 
-/** Compile `excludeFonts` ({ families, domains, subsets }) into one predicate over a face's
- *  meta and parsed ranges. Plain names and hosts, no regex for the user. */
-function buildSimpleExcluder(ex = {}) {
-  const famSet = new Set((ex.families || []).map(s => String(s).toLowerCase()))
-  const domSet = new Set((ex.domains || []).map(s => String(s).toLowerCase()))
-  const subSet = new Set((ex.subsets || []).map(s => String(s).toLowerCase()))
-  return (meta, parsedRanges) => {
-    if (famSet.size && famSet.has(meta.family.toLowerCase())) return true
-    if (domSet.size) {
-      for (const u of meta.srcUrls) {
-        try { if (domSet.has(new URL(u).host.toLowerCase())) return true } catch {}
-      }
-    }
-    if (subSet.size) {
-      const label = subsetFromRanges(parsedRanges)
-      if (label && subSet.has(label)) return true
-    }
-    return false
-  }
-}
-
 // Doc identity for the cache key below: same-origin documents (parent and iframe) can share
 // stylesheet hrefs, so each Document instance gets its own id.
 const _docIds = new WeakMap()
@@ -734,8 +702,6 @@ function buildFontsCacheKey(required, exclude, localFonts, useProxy, fontStylesh
  * the family always quoted. `_snapdomSrc` is how a host exposes a script-built FontFace's
  * source. Memoized under a key that covers every input, document included (#441).
  * Pinned by __tests__/module.fonts.*.test.js.
- *
- * @typedef {{family:string, weightSpec:string, styleSpec:string, stretchSpec:string, unicodeRange:string, srcRaw:string, srcUrls:string[], href:string}} FontFaceMeta
  *
  * @param {Object} options
  * @param {Set<string>} options.required - family, weight, style, stretchPct keys from collectFontUsage
@@ -830,8 +796,6 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   return null
 }
 
-  const simpleExcluder = buildSimpleExcluder(exclude)
-
   // Font bytes remain cached by URL, but assembled face CSS depends on current rules and
   // descriptors. Reuse the shared environment epoch, not a per-capture stylesheet census.
   // Wire this document before draining so direct/iframe callers also see same-task edits.
@@ -844,6 +808,18 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   const known = cache.resource?.get(cacheKey)
   if (Array.isArray(known)) return assembleFaces(known, useProxy, debug, report)
 
+  const domains = exclude?.domains
+  const families = exclude?.families && new Set(exclude.families.map(s => String(s).toLowerCase()))
+  const subsets = exclude?.subsets && new Set(exclude.subsets.map(s => String(s).toLowerCase()))
+  // Only a domain exclusion needs a second walk over the face's sources.
+  const skipFace = (family, ranges, src, base) => {
+    if (families?.has(family.toLowerCase()) || (subsets?.size && subsets.has(subsetFromRanges(ranges)))) return true
+    if (domains?.length) for (const m of src.matchAll(URL_RE)) {
+      if (excludedFontURL(m[2].trim(), domains, base)) return true
+    }
+    return false
+  }
+
   // ---- Ensure only likely @import font styles become reachable (<link>), avoid noise ----
   const importUrls = []
 
@@ -851,7 +827,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
     const cssText = styleTag.textContent || ''
     for (const m of cssText.matchAll(IMPORT_ANY_RE)) {
       const u = (m[2] || m[4] || '').trim()
-      if (!u || isIconFontStylesheet(u, iconMatchers)) continue
+      if (!u || isIconFontStylesheet(u, iconMatchers) || excludedFontURL(u, domains, doc.baseURI)) continue
       const hasLink = !!doc.querySelector(`link[rel="stylesheet"][href="${u}"]`)
       if (!hasLink) importUrls.push(u)
     }
@@ -936,12 +912,13 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
       }
 
       if (!cssText) {
+        if (excludedFontURL(link.href, domains)) continue
         const res = await snapFetch(link.href, { as: 'text', useProxy, debug })
         if (res?.ok && typeof res.data === 'string') cssText = res.data
       }
 
       // Flatten nested @import and rewrite relative urls per-level using link.href as base
-      cssText = await inlineImportsAndRewrite(cssText, link.href, useProxy, debug)
+      cssText = await inlineImportsAndRewrite(cssText, link.href, useProxy, debug, domains)
 
       // Joins the recipe only once the whole sheet has been read without an error.
       const sheetFaces = []
@@ -954,16 +931,13 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
         const styleSpec = getFontFaceDeclaration(face, 'font-style', 'normal')
         const stretchSpec = getFontFaceDeclaration(face, 'font-stretch', '100%')
         const urange = getFontFaceDeclaration(face, 'unicode-range')
-        const srcRaw = getFontFaceDeclaration(face, 'src')
-        const srcUrls = extractSrcUrls(srcRaw, link.href)
 
         const match = faceMatchesRequired(family, styleSpec, weightSpec, stretchSpec)
         if (!match && !requiredIndex.has(family.toLowerCase())) continue
         const ranges = parseUnicodeRange(urange)
         if (!unicodeIntersects(usedCodepoints, ranges)) continue
 
-        const meta = { family, weightSpec, styleSpec, stretchSpec, unicodeRange: urange, srcRaw, srcUrls, href: link.href }
-        if (exclude && simpleExcluder(meta, ranges)) continue
+        if (exclude && skipFace(family, ranges, face, link.href)) continue
 
         // Far from the request, but this family is used: hold it in case nothing closer
         // shows up (#478).
@@ -1065,14 +1039,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
         const ranges = parseUnicodeRange(urange)
         if (!unicodeIntersects(usedCodepoints, ranges)) continue
 
-        const meta = {
-          family, weightSpec, styleSpec, stretchSpec,
-          unicodeRange: urange,
-          srcRaw,
-          srcUrls: extractSrcUrls(srcRaw, baseHref || location.href),
-          href: baseHref || location.href
-        }
-        if (exclude && simpleExcluder(meta, ranges)) continue
+        if (exclude && skipFace(family, ranges, srcRaw, baseHref)) continue
 
         // Always quote: an unquoted family is CSS identifiers, which cannot start with a digit,
         // so "Press Start 2P", "Baloo 2" and "M PLUS 1p" made an invalid @font-face that the
@@ -1153,11 +1120,9 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
       if (isIconFont(fam, iconMatchers)) continue
       if (!requiredIndex.has(fam.toLowerCase())) continue
 
-      if (exclude?.families && exclude.families.some(n => String(n).toLowerCase() === fam.toLowerCase())) {
-        continue
-      }
-
-      faces.push(recipeSrcFace(`@font-face{font-family:'${fam}';src:`, String(f._snapdomSrc), `;font-style:${f.style || 'normal'};font-weight:${f.weight || 'normal'};}`))
+      const src = String(f._snapdomSrc)
+      if (families?.has(fam.toLowerCase()) || excludedFontURL(src, domains, document.baseURI)) continue
+      faces.push(recipeSrcFace(`@font-face{font-family:'${fam}';src:`, src, `;font-style:${f.style || 'normal'};font-weight:${f.weight || 'normal'};}`))
     }
   } catch {}
 
@@ -1167,12 +1132,12 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
     const family = String(font.family || '').replace(/^['"]+|['"]+$/g, '')
     if (!family || isIconFont(family, iconMatchers)) continue
     if (!requiredIndex.has(family.toLowerCase())) continue
-    if (exclude?.families && exclude.families.some(n => String(n).toLowerCase() === family.toLowerCase())) continue
+    const src = String(font.src || '')
+    if (families?.has(family.toLowerCase()) || excludedFontURL(src, domains, document.baseURI)) continue
 
     const weight = font.weight != null ? String(font.weight) : 'normal'
     const style = font.style != null ? String(font.style) : 'normal'
     const stretch = font.stretchPct != null ? `${font.stretchPct}%` : '100%'
-    const src = String(font.src || '')
 
     faces.push(recipeSrcFace(`@font-face{font-family:'${family}';src:`, src, `;font-style:${style};font-weight:${weight};font-stretch:${stretch};}`))
   }

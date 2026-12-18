@@ -3,7 +3,7 @@
 // mutation anywhere invalidated every memo. A Google Fonts <link> plus a ticking counter
 // elsewhere on the page re-captured a static element on every call. styles.js now reads such a
 // sheet through a fetched copy when the server allows it.
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { commands } from 'vitest/browser'
 import { snapdom } from '../src/index.js'
 
@@ -18,6 +18,7 @@ async function linkCrossOriginSheet(css, cors) {
   link.rel = 'stylesheet'
   await new Promise((resolve, reject) => { link.onload = resolve; link.onerror = reject; link.href = href })
   expect(() => link.sheet.cssRules).toThrow() // the scan really cannot read it
+  return href
 }
 
 /** Captures `target` while a counter in another subtree changes between calls. The first
@@ -45,6 +46,19 @@ function scene() {
 }
 
 describe('cross-origin sheet read through a fetched copy', () => {
+  it('respects excludeFonts.domains without blocking a later capture from reading the sheet (#626)', async () => {
+    const fetch = vi.spyOn(window, 'fetch')
+    try {
+      const href = await linkCrossOriginSheet('.cos-target{color:blue}', true)
+      const { target } = scene()
+      const fetched = () => fetch.mock.calls.some(([url]) => String(url) === href)
+      await snapdom(target, { excludeFonts: { domains: [new URL(href).hostname] } })
+      expect(fetched()).toBe(false)
+      await snapdom(target, { embedFonts: false })
+      expect(fetched()).toBe(true)
+    } finally { fetch.mockRestore() }
+  })
+
   it('a mutation in another subtree no longer re-captures a static element', async () => {
     await linkCrossOriginSheet('.cos-elsewhere{color:red}', true)
     const { target, counter } = scene()
