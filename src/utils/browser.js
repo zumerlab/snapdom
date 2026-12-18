@@ -67,7 +67,8 @@ const AUTO_GRACE_MS = 40
  */
 export function createSlicer(fast) {
   if (fast !== false && fast !== 'auto') return null
-  let until = performance.now() + (fast === 'auto' ? AUTO_GRACE_MS : SLICE_MS)
+  // Count the work already done in this task, including the capture hooks (#622).
+  let until = (taskStart < 0 ? performance.now() : taskStart) + (fast === 'auto' ? AUTO_GRACE_MS : SLICE_MS)
   let wait = null
   const slicer = {
     yielded: false,

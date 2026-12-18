@@ -60,24 +60,29 @@ async function yieldedDuringClone(el, fast) {
 
 const pixel = (canvas, x, y) => Array.from(canvas.getContext('2d').getImageData(x, y, 1, 1).data.slice(0, 3))
 
-/** Spend a slice after the first block was cloned, then mutate in the next pause. A tiny
- * scene plus one deliberately slow native clone makes this independent of machine speed.
- * A listener registered before the slicer's resume handler injects the external mutation
- * in that real message task. Separate timer/message queues have no portable ordering. */
-function changeDuringPause(el, mutate) {
-  const spacer = el.children[1]
-  const cloneNode = spacer.cloneNode.bind(spacer)
+// Listen before the slicer's own handler. Separate timer and message queues have no
+// portable ordering.
+function observeTurns(resume, pause) {
   const NativeChannel = window.MessageChannel
-  const observation = { armed: false, ran: false }
   vi.spyOn(window, 'MessageChannel').mockImplementation(function () {
     const channel = new NativeChannel()
     channels.push(channel)
-    channel.port1.addEventListener('message', () => {
-      if (!observation.armed || observation.ran) return
-      mutate()
-      observation.ran = true
-    })
+    pause?.()
+    channel.port1.addEventListener('message', resume)
     return channel
+  })
+}
+
+/** Spend a slice after the first block was cloned, then mutate in the next pause. A tiny
+ * scene plus one deliberately slow native clone makes this independent of machine speed. */
+function changeDuringPause(el, mutate) {
+  const spacer = el.children[1]
+  const cloneNode = spacer.cloneNode.bind(spacer)
+  const observation = { armed: false, ran: false }
+  observeTurns(() => {
+    if (!observation.armed || observation.ran) return
+    mutate()
+    observation.ran = true
   })
   vi.spyOn(spacer, 'cloneNode').mockImplementation((deep) => {
     const clone = cloneNode(deep)
@@ -142,6 +147,38 @@ describe('fast option', () => {
     expect(await yieldedDuringClone(el, 'auto')).toBe(true)
   })
 
+  it('counts hooks, stylesheet scan and share gate toward the first slices (#622)', async () => {
+    const el = scene(0)
+    const sheet = document.createElement('style')
+    sheet.textContent = 'div:first-child { color:red }'
+    document.head.appendChild(sheet)
+    mounted.push(sheet)
+
+    // Spend a slice in each step, independent of the machine.
+    let now = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const turns = []
+    observeTurns(() => turns.push(now))
+    const rule = sheet.sheet.cssRules[0]
+    vi.spyOn(rule, 'selectorText', 'get').mockImplementation(() => {
+      now = 34
+      return 'div:first-child'
+    })
+    const query = el.querySelectorAll.bind(el)
+    vi.spyOn(el, 'querySelectorAll').mockImplementation((selector) => {
+      if (selector === '*' && now === 34) now = 51
+      return query(selector)
+    })
+    let atRoot
+    const probe = {
+      name: 'setup',
+      beforeClone() { now = 17 },
+      resolveNode(node) { if (node === el) atRoot = [...turns] },
+    }
+    await snapdom(el, { fast: false, invalidate: true, burst: false, plugins: [probe] })
+    expect(atRoot).toEqual(expect.arrayContaining([17, 34, 51]))
+  })
+
   it('checks the slice again for siblings that resume from the same pause', async () => {
     // Siblings clone concurrently and wait on one shared pause, so they resume in one task.
     // Each clones slowly here (1 ms), so a batch that does not check the slice again is one
@@ -160,14 +197,7 @@ describe('fast option', () => {
     }
     // A task runs from a resume (the pause's message) to the next pause.
     const events = []
-    const NativeChannel = window.MessageChannel
-    vi.spyOn(window, 'MessageChannel').mockImplementation(function () {
-      const channel = new NativeChannel()
-      channels.push(channel)
-      events.push(['pause', performance.now()])
-      channel.port1.addEventListener('message', () => events.push(['resume', performance.now()]))
-      return channel
-    })
+    observeTurns(() => events.push(['resume', performance.now()]), () => events.push(['pause', performance.now()]))
     await snapdom(el, { fast: false, burst: false, cache: 'disabled' })
     let longest = 0
     for (let i = 1; i < events.length; i++) {

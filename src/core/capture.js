@@ -20,7 +20,7 @@ import { lineClampTree } from '../modules/lineClamp.js'
 import { runHook, getGlobalPlugins, normalizePlugin } from './plugins.js'
 import { invalidateSnapshotsUnder, animatedProps } from '../modules/styles.js'
 import { styleShareSafe } from '../modules/styleShare.js'
-import { addShadowAnimations, noteCaptured } from './changes.js'
+import { addShadowAnimations, noteCaptured, scanFor } from './changes.js'
 import { stageReaches, DEFAULT_STAGE } from './stages.js'
 import { markInternalNode } from '../utils/ownership.js'
 import { compressCloneAssets, numberCompressedAssets, snapshotCompressedAssets } from '../modules/compress.js'
@@ -155,6 +155,15 @@ export async function captureDOM(element, options, session = createCaptureSessio
   // What this capture is worth to the document scan (scanFor, core/changes.js).
   noteCaptured(element.ownerDocument, element.getElementsByTagName('*').length + 1)
 
+  // A cold stylesheet scan and the share gate can each spend a slice (#622). Run the
+  // scan first, before reading live geometry. styleShareSafe reuses it while it is current.
+  let slicer = createSlicer(options.fast)
+  if (slicer) {
+    if (slicer.due()) await slicer.pause()
+    scanFor(element.ownerDocument || document)
+    if (slicer.due()) await slicer.pause()
+  }
+
   // Read AFTER the hooks: beforeSnap is the documented place to set capture defaults, and
   // these three decide the geometry, so reading them earlier ignored the plugin that set them.
   const outerTransforms = state.outerTransforms !== false   // default: true
@@ -196,8 +205,7 @@ export async function captureDOM(element, options, session = createCaptureSessio
   }
   session.styleShare = share
 
-  // fast: false | 'auto' (#503): lets the clone walks yield to the page (createSlicer).
-  let slicer = createSlicer(options.fast)
+  if (slicer?.due()) await slicer.pause()
   for (;;) {
     session.slicer = slicer
     const undoClamp = lineClampTree(state.element, preClipRect)
