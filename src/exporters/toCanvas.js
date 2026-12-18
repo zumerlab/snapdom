@@ -355,10 +355,7 @@ export async function toCanvas(url, options, env = {}) {
   let shadowNaturalOnly = false
   let needsPaintVerify = false
   let settle = 0
-  // A crop is a viewBox rewrite; anything else would return the whole page silently.
-  if (crop && !isSvgDataURL(url)) {
-    throw new RangeError('[SnapDOM] Only SVG captures can be cropped.')
-  }
+  let deferDraw = false
   if (isSvgDataURL(url)) {
     const head = (peekSvgHeader(url).match(/<svg\b[^>]*>/i) || [])[0] || ''
     const w = parseFloat((head.match(/\bwidth="([\d.]+)/i) || [])[1])
@@ -392,6 +389,13 @@ export async function toCanvas(url, options, env = {}) {
         src = url
       }
     }
+    // The leading dot skips the outer data:image/svg+xml.
+    deferDraw = !safari && (isFirefox() ? /.data(?:%3A|:)image(?:%2F|\/)svg/i : /(?:%40|@)font-face/i).test(src)
+    // A successful RegExp retains its entire input (#627). Release the URL or WebKit's
+    // decoded SVG before yielding, while the last match is still ours.
+    if (safari || deferDraw) /^$/.test('')
+  } else if (crop) {
+    throw new RangeError('[SnapDOM] Only SVG captures can be cropped.')
   }
 
   // Owned by the decode frame and held until the last drawImage. A canvas source skips it and
@@ -418,10 +422,9 @@ export async function toCanvas(url, options, env = {}) {
   try {
     // One task (a message, never timer-clamped) before drawing. Chromium resolves the decode
     // before embedded fonts load, and a microtask still misses glyphs (#506). Firefox resolves
-    // it before an uncached nested svg image parses and draws it blank. `.` skips the outer
-    // data:image/svg+xml. Pinned by __tests__/exporter.toCanvas.nestedSvg.test.js.
-    if (!srcCanvas && !isSafari() && isSvgDataURL(src) &&
-      (isFirefox() ? /.data(?:%3A|:)image(?:%2F|\/)svg/i : /(?:%40|@)font-face/i).test(src)) {
+    // it before an uncached nested svg image parses and draws it blank.
+    // Pinned by __tests__/exporter.toCanvas.nestedSvg.test.js.
+    if (deferDraw) {
       await new Promise(resolve => {
         const channel = new MessageChannel()
         channel.port1.onmessage = () => {

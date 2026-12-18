@@ -132,9 +132,9 @@ export function zoomSvgText(svg, w, h) {
   return sized + fo + zoomed
 }
 
-// Helpers
+const SVG_PREFIX = 'data:image/svg+xml'
 export function isSvgDataURL(u) {
-  return typeof u === 'string' && /^data:image\/svg\+xml/i.test(u)
+  return typeof u === 'string' && u.slice(0, SVG_PREFIX.length).toLowerCase() === SVG_PREFIX
 }
 /**
  * The svg text behind a data URL. Decodes the WHOLE payload, so a caller that only needs

@@ -25,6 +25,17 @@ describe('format option unification', () => {
     expect(legacy.type).toBe('image/jpeg')
   })
 
+  // The second case also hits the font and nested-image scans in the rasterizer.
+  it.each(['plain', '@font-face data:image/svg+xml'])('a PNG export leaves no capture in RegExp.input (#627): %s', async text => {
+    const el = makeEl()
+    el.textContent = 'private627 ' + text
+    const result = await snapdom(el)
+    await result.toBlob({ format: 'png' })
+    const held = RegExp.input
+    expect(result.url).toContain('private627')
+    expect(held.includes('private627')).toBe(false)
+  })
+
   it('normalizes legacy type as the capture format when format is absent', () => {
     expect(createContext()).toMatchObject({ format: 'png', type: 'png' })
     expect(createContext({ type: 'svg' })).toMatchObject({ format: 'svg', type: 'svg' })
