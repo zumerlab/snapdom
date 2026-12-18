@@ -209,4 +209,17 @@ describe('clip: fixed boxes keep their content and order', () => {
       expect([...ctx.getImageData(left - 1, top - 1, 1, 1).data]).toEqual([238, 238, 238, 255])
     }
   })
+
+  it('blurs a nested fixed shell behind a later overlay with an async resolveNode hook (#625)', async () => {
+    const doc = await page(`
+      #shell, #glass { position: fixed; inset: 0 }
+      #shell { background: repeating-linear-gradient(90deg, black 0 8px, white 8px 16px) }
+      #glass { z-index: 10; background: rgba(255,255,255,.2); backdrop-filter: blur(8px) }`,
+    '<div><div><div id="shell"></div></div></div><div id="glass"></div>')
+    const canvas = await snapdom.toCanvas(doc.documentElement, {
+      clip: 'viewport', dpr: 1, plugins: [{ name: 'pass', async resolveNode() {} }]
+    })
+    const row = canvas.getContext('2d').getImageData(100, 100, 32, 1).data
+    for (let i = 0; i < row.length; i += 4) expect(Math.abs(row[i] - 153)).toBeLessThan(10)
+  })
 })

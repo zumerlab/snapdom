@@ -397,6 +397,11 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, s
       hoisted.push([cloneEl, cut, host])
     }
   }
+  // Async resolveNode hooks can register siblings before earlier descendants (#625).
+  // Restore tree order before moving any box: the backdrop copy stops at the glass.
+  if (hoisted.length > 1) {
+    hoisted.sort(([a], [b]) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
+  }
   // Boxes in a row that the same area cuts in the same host share one wrapper. It has no
   // z-index, so it makes no stacking context and each box keeps its place among the others.
   let wrapper = null, wrapperKey = '', wrapperHost = null
