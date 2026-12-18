@@ -1,6 +1,5 @@
-// A clip capture re-anchors fixed and sticky boxes at their live rect, with 2px of slack so
-// that text set in a system font does not re-wrap. The slack was painted with every box: a
-// fixed swatch 80px wide came out 82px wide. It now goes only where text can wrap.
+// A wider box moves right-aligned and RTL text (#623). freezeOneLine already keeps a
+// single line from wrapping without changing the live width.
 import { describe, it, expect, afterEach } from 'vitest'
 import { snapdom } from '../src/index.js'
 
@@ -37,8 +36,8 @@ describe('clip: a fixed box keeps its width', () => {
     expect([r.first, r.width]).toEqual([100, r.live])
   })
 
-  it('and keeps the slack where its text wraps', async () => {
+  it('when its text wraps', async () => {
     const r = await redRun('<div class="f" style="width:120px;padding:8px">Several words that take more than one line here</div>', 104)
-    expect([r.first, r.width]).toEqual([100, r.live + 2])
+    expect([r.first, r.width]).toEqual([100, r.live])
   })
 })

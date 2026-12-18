@@ -175,3 +175,20 @@ describe('a scrolled root keeps its frozen boxes at the root (#616 hosts)', () =
     expect(near(px, HEAD), `header at the top: ${px}`).toBe(true)
   })
 })
+
+describe('clip: fixed boxes keep their content and order', () => {
+  it('keeps the line start of wrapped RTL text and the end of a right-aligned line (#623)', async () => {
+    const doc = await page(`
+      body { height: 320px }
+      div { position: fixed; left: 40px; width: 280px; box-sizing: border-box; padding: 8px; font: 16px/24px sans-serif }
+      i { display: inline-block; width: 12px; height: 12px; background: red }`,
+    `<div dir="rtl" style="top:40px"><i></i> نص عربي طويل في صندوق ثابت يلتف على سطرين على الأقل داخل عرض الصندوق</div>
+     <div style="top:160px;text-align:right">Long text in a fixed box that wraps onto at least two lines inside its width<i></i></div>`)
+    const { at } = await shoot(doc.documentElement)
+    for (const mark of doc.querySelectorAll('i')) {
+      const { left, top } = mark.getBoundingClientRect()
+      expect(at(left, top + 6)).toEqual([255, 0, 0])
+      expect(at(left + 12, top + 6)).not.toEqual([255, 0, 0])
+    }
+  })
+})
