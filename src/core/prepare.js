@@ -348,8 +348,7 @@ export async function prepareClone(element, options = {}, session = createCaptur
   const reanchor = sessionCache.clip || element.scrollTop || element.scrollLeft || pageScrolled
   if ((reanchor || scrolledPairs.length) && clone?.nodeType === 1) {
     try {
-      const edge = sessionCache.clip && clipWindow ? { x: clipWindow.x, y: clipWindow.y } : { x: 0, y: 0 }
-      freezeViewportPositioned(element, clone, sessionCache.nodeMap, sessionCache.styleCache, edge, !reanchor)
+      freezeViewportPositioned(element, clone, sessionCache.nodeMap, sessionCache.styleCache, !reanchor)
     } catch (e) {
       debugWarn(sessionCache, 'Couldn\'t keep fixed-position elements in place.', e)
     }

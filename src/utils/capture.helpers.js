@@ -230,10 +230,9 @@ export function composeResidual2D(baseTransform, ind) {
  * @param {Element} cloneRoot
  * @param {Map<Node, Node>} nodeMap - clone to original
  * @param {WeakMap<Element, CSSStyleDeclaration>} styleCache
- * @param {{x:number, y:number}} [edge] - window origin in root coords (clip window or 0,0)
  * @param {boolean} [scrolledOnly]
  */
-export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, edge, scrolledOnly = false) {
+export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, scrolledOnly = false) {
   const rootZoom = usedZoom(root)
   const rootR = windowRect(root, rootZoom)
   if (isHTMLEl(cloneRoot) && getStyle(root).position === 'static') {
@@ -265,7 +264,8 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
     const area = inShadow ? null : clipAreaOf(orig, pos, root, styleCache)
     if (scrolledOnly && (pos === 'fixed' || !area?.scrolled)) continue
     viewportFrozenClones.add(cloneEl)
-    // Freeze the EXACT fractional box: offsetWidth rounds, and a fit-content box 0.x px
+    // Keep both edges, even on the clip boundary (#623, #624). freezeOneLine pins
+    // single-line fixed boxes. offsetWidth rounds, and a fit-content box 0.x px
     // narrower than its content re-wraps its text. Integer layout metrics only when the
     // residual matrix scales or rotates (the rect is then not the layout box).
     const baseT = cs.transform && cs.transform !== 'none' ? cs.transform : ''
@@ -363,26 +363,14 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
         cloneEl.style.clipPath = `path('${d}')`
       }
     }
-    let boxW = w, boxH = h
-    // Chromium 148/149 raster bug: an absolute box EXACTLY on the output window edge makes a
-    // LATER positioned sibling vanish, and a stuck sticky sits exactly there. Nudge it 1px
-    // outside (clipped away) to break the coincidence.
-    // The window edge is in root coordinates; `ox`,`oy` put base coordinates there.
-    const hoistZoom = zoom / rootZoom
-    const ox = base === root ? 0 : (baseR.left - rootR.left) / rootZoom - (root.clientLeft || 0) + (base.clientLeft || 0) * baseUsed / rootZoom
-    const oy = base === root ? 0 : (baseR.top - rootR.top) / rootZoom - (root.clientTop || 0) + (base.clientTop || 0) * baseUsed / rootZoom
-    if (edge) {
-      if (Math.abs(top * hoistZoom + oy - edge.y) < 0.5) { top -= 1; boxH += 1 }
-      if (Math.abs(left * hoistZoom + ox - edge.x) < 0.5) { left -= 1; boxW += 1 }
-    }
     cloneEl.style.position = 'absolute'
     cloneEl.style.left = `${left}px`
     cloneEl.style.top = `${top}px`
     cloneEl.style.right = 'auto'
     cloneEl.style.bottom = 'auto'
     cloneEl.style.margin = '0'
-    cloneEl.style.width = `${boxW}px`
-    cloneEl.style.height = `${boxH}px`
+    cloneEl.style.width = `${w}px`
+    cloneEl.style.height = `${h}px`
     // offset* are border-box; content-box elements with padding/border would inflate
     cloneEl.style.boxSizing = 'border-box'
     if (cs.display === 'table-cell') {
@@ -390,6 +378,7 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
       if (align) cloneEl.style.alignContent = align
     }
     if (!inShadow) {
+      const hoistZoom = zoom / rootZoom
       if (hoistZoom !== (parseFloat(cs.zoom) || 1)) cloneEl.style.zoom = String(hoistZoom)
       // The area from the base, in the root's pixels (the host's, as no zoom lies between),
       // where the wrapper is laid out, if it cuts the box.
@@ -401,11 +390,6 @@ export function freezeViewportPositioned(root, cloneRoot, nodeMap, styleCache, e
           top: (area.top - baseR.top) / rootZoom - (base.clientTop || 0) * baseUsed / rootZoom,
           width: (area.right - area.left) / rootZoom,
           height: (area.bottom - area.top) / rootZoom,
-        }
-        // The same Chromium raster bug as above, for a wrapper exactly on the window edge.
-        if (edge) {
-          if (Math.abs(cut.top + oy - edge.y) < 0.5) { cut.top -= 1; cut.height += 1 }
-          if (Math.abs(cut.left + ox - edge.x) < 0.5) { cut.left -= 1; cut.width += 1 }
         }
         cloneEl.style.left = `${left - cut.left / hoistZoom}px`
         cloneEl.style.top = `${top - cut.top / hoistZoom}px`

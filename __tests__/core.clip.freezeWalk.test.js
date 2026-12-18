@@ -191,4 +191,22 @@ describe('clip: fixed boxes keep their content and order', () => {
       expect(at(left + 12, top + 6)).not.toEqual([255, 0, 0])
     }
   })
+
+  // Also guard the Chromium 148/149 case the old 1px offset worked around.
+  it.each(['fixed', 'sticky'])('keeps a %s bar on the clip edge and paints its later sibling (#624)', async position => {
+    const doc = await page(`
+      body { height: 2000px }
+      div { position: fixed; inset: 0 0 auto; height: 48px; background: #eee }
+      i { position: absolute; left: 10px; top: 10px; width: 12px; height: 12px; background: red }`,
+    `<div style="position:${position}"><i></i></div><div style="left:100px;top:100px"><i></i></div>`)
+    doc.defaultView.scrollTo(0, 500)
+    await settle()
+    const canvas = await snapdom.toCanvas(doc.documentElement, { clip: 'viewport', dpr: 1 })
+    const ctx = canvas.getContext('2d')
+    for (const mark of doc.querySelectorAll('i')) {
+      const { left, top } = mark.getBoundingClientRect()
+      expect([...ctx.getImageData(left + 11, top + 11, 1, 1).data]).toEqual([255, 0, 0, 255])
+      expect([...ctx.getImageData(left - 1, top - 1, 1, 1).data]).toEqual([238, 238, 238, 255])
+    }
+  })
 })
