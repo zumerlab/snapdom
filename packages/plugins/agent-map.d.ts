@@ -15,7 +15,7 @@ export interface AgentMapOptions {
   /** Also include non-interactive semantic elements. */
   semantic?: boolean;
   maxImageWidth?: number;
-  imageFormat?: 'png' | 'jpg' | 'webp';
+  imageFormat?: 'png' | 'jpg' | 'jpeg' | 'webp';
   imageQuality?: number;
   interactiveSelector?: string;
   semanticSelector?: string;
@@ -47,7 +47,7 @@ export interface AgentMapResult {
 }
 export interface ToAgentMapOptions {
   image?: 'annotated' | 'raw' | false;
-  imageFormat?: 'png' | 'jpg' | 'webp';
+  imageFormat?: 'png' | 'jpg' | 'jpeg' | 'webp';
   imageQuality?: number;
   maxImageWidth?: number;
   width?: number;

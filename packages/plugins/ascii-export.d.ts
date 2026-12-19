@@ -11,7 +11,7 @@ export interface AsciiExportOptions {
   /** Character width of the output. */
   width?: number;
   /** Characters from lightest to darkest. */
-  charset?: string;
+  charset?: string | string[];
   /** Invert the luminance mapping. */
   invert?: boolean;
   /** Plain text (default) or colored HTML with preserved character spacing. */
@@ -24,7 +24,7 @@ export interface AsciiExportOptions {
 export declare function asciiExport(options?: AsciiExportOptions): SnapdomPlugin;
 
 /** ASCII art from any drawable (a canvas, an image, a video frame, a `stream()` frame). No capture involved. */
-export declare function asciiFromCanvas(source: CanvasImageSource & { width: number; height: number }, options?: AsciiExportOptions & { charset?: string | string[] }): string;
+export declare function asciiFromCanvas(source: CanvasImageSource & { width: number; height: number }, options?: AsciiExportOptions): string;
 
 declare module '@zumer/snapdom' {
   interface CaptureResult {

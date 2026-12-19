@@ -26,8 +26,9 @@ export function filter(options = {}) {
   } = options;
 
   // An unknown preset must not turn the plugin off when a filter string was also given.
-  if (preset && !presets[preset]) console.warn(`[SnapDOM] filter: unknown preset ${JSON.stringify(preset)}`);
-  const cssFilter = presets[preset] || filterValue;
+  const known = Object.hasOwn(presets, preset);
+  if (preset && !known) console.warn(`[SnapDOM] filter: unknown preset ${JSON.stringify(preset)}`);
+  const cssFilter = known ? presets[preset] : filterValue;
 
   return {
     name: 'filter',

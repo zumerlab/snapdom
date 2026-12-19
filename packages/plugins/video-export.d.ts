@@ -8,6 +8,8 @@
 import type { SnapdomPlugin } from '@zumer/snapdom';
 
 export interface VideoExportOptions {
+  /** Cancel recording without downloading a partial file. */
+  signal?: AbortSignal;
   fps?: number;
   /** Total duration in ms. Ignored when `frames` is set. */
   duration?: number;

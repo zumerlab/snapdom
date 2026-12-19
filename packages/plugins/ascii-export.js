@@ -30,23 +30,17 @@ export function asciiExport(options = {}) {
           // Capture width is a pixel size, not a character count. v3 merges it into opts.
           const width = Object.hasOwn(ctx.export.requestedOptions, 'width') || opts.width !== ctx.width
             ? opts.width : charWidth;
-          if (!Number.isFinite(width) || width < 1) throw new RangeError('[SnapDOM] ascii-export: width must be a positive number');
-          const cols = Math.floor(width);
-          const value = opts.charset ?? charset;
-          if (typeof value !== 'string' || !value.length) throw new RangeError('[SnapDOM] ascii-export: charset must be a nonempty string');
-          const chars = Array.from(value);
-          const inv = opts.invert ?? invert;
-          const outputFormat = ctx.export.requestedOptions.format ?? format;
-          if (outputFormat !== 'text' && outputFormat !== 'html') throw new TypeError('[SnapDOM] ascii-export: format must be text or html');
-          const gain = opts.contrast ?? contrast;
-          if (!Number.isFinite(gain) || gain < 0) throw new RangeError('[SnapDOM] ascii-export: contrast must be non-negative');
+          const settings = asciiOptions({
+            width, charset: opts.charset ?? charset, invert: opts.invert ?? invert,
+            format: ctx.export.requestedOptions.format ?? format, contrast: opts.contrast ?? contrast,
+          });
 
           // Keep core's decoded-image/Safari path and captured originals without firing hooks again.
           const source = await exports.canvas({
             ...opts, width: ctx.width, height: ctx.height, scale: 1, dpr: 1, canvas: null,
             backgroundColor: !opts.backgroundColor || opts.backgroundColor === 'transparent' ? '#ffffff' : opts.backgroundColor,
           });
-          return asciiFromCanvas(source, { width: cols, charset: chars, invert: inv, format: outputFormat, contrast: gain });
+          return convert(source, settings);
         }
       };
     }
@@ -66,22 +60,36 @@ export function asciiExport(options = {}) {
  * @returns {string}
  */
 export function asciiFromCanvas(source, options = {}) {
-  const cols = Math.max(1, Math.floor(options.width ?? 80));
-  const chars = Array.isArray(options.charset) ? options.charset : Array.from(options.charset ?? ' .:-=+*#%@');
-  const inv = options.invert ?? false;
-  const colored = options.format === 'html';
-  const gain = options.contrast ?? 0;
-  const srcW = source.videoWidth || source.naturalWidth || source.width;
-  const srcH = source.videoHeight || source.naturalHeight || source.height;
+  return convert(source, asciiOptions(options));
+}
+
+function asciiOptions({ width = 80, charset = ' .:-=+*#%@', invert = false, format = 'text', contrast = 0 }) {
+  if (!Number.isFinite(width) || width < 1) throw new RangeError('[SnapDOM] ascii-export: width must be a positive number');
+  if (!charset || !charset.length || (typeof charset !== 'string' && (!Array.isArray(charset) || !charset.every(ch => typeof ch === 'string' && ch.length)))) {
+    throw new RangeError('[SnapDOM] ascii-export: charset must contain nonempty strings');
+  }
+  if (format !== 'text' && format !== 'html') throw new TypeError('[SnapDOM] ascii-export: format must be text or html');
+  if (!Number.isFinite(contrast) || contrast < 0) throw new RangeError('[SnapDOM] ascii-export: contrast must be non-negative');
+  return { cols: Math.floor(width), chars: Array.from(charset), inv: invert, colored: format === 'html', gain: contrast };
+}
+
+function convert(source, { cols, chars, inv, colored, gain }) {
+  const srcW = source.videoWidth ?? source.naturalWidth ?? source.width;
+  const srcH = source.videoHeight ?? source.naturalHeight ?? source.height;
+  if (!srcW || !srcH) throw new RangeError('[SnapDOM] ascii-export: wait for a nonempty image or video frame');
   const rows = Math.max(1, Math.round(cols * srcH / srcW * 0.5));
   const canvas = document.createElement('canvas');
   canvas.width = cols;
   canvas.height = rows;
   const c = canvas.getContext('2d', { willReadFrequently: true });
   // Squash the bitmap, not the SVG viewport: Firefox preserves its viewBox aspect ratio.
+  // A transparent pixel carries black RGB. Composite it like toAscii() before sampling.
+  c.fillStyle = '#fff';
+  c.fillRect(0, 0, cols, rows);
   c.drawImage(source, 0, 0, cols, rows);
   const data = c.getImageData(0, 0, cols, rows).data;
 
+  if (colored) chars = chars.map(char => char.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch])));
   let ascii = colored ? '<pre style="margin:0;font:7px/1 monospace;white-space:pre;overflow-wrap:normal;max-width:100%;overflow:auto;background:white">' : '';
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
@@ -92,8 +100,7 @@ export function asciiFromCanvas(source, options = {}) {
       const ci = Math.min(Math.floor(lum * chars.length), chars.length - 1);
       const char = chars[ci];
       if (colored) {
-        const safe = char.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
-        ascii += `<span style="color:rgb(${data[i]},${data[i + 1]},${data[i + 2]})">${safe}</span>`;
+        ascii += `<span style="color:rgb(${data[i]},${data[i + 1]},${data[i + 2]})">${char}</span>`;
       } else ascii += char;
     }
     ascii += '\n';

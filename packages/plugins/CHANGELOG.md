@@ -1,5 +1,12 @@
 # Plugin changes
 
+## Unreleased
+
+- Encode GIFs frame by frame and reuse the readback canvas. GIF and video accept an `AbortSignal`.
+- Match transparent ASCII frames to white, accept array ramps and validate standalone conversions.
+- Respect excluded descendants of selected options in context and agent maps. Avoid splitting emoji at a context text limit.
+- Validate agent image settings, video bitrate and timestamp size. Keep timestamp styles separate from user-supplied color values.
+
 ## 6.0.2
 
 > 13 December 2026

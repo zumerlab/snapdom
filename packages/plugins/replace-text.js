@@ -42,7 +42,7 @@ export function replaceText(options = {}) {
             text = text.split(find).join(replace);
           }
         }
-        textNode.textContent = text;
+        if (text !== textNode.data) textNode.data = text;
       });
     }
   };

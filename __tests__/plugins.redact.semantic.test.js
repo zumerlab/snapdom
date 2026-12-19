@@ -186,7 +186,7 @@ describe('shared redactInputs policy in semantic exports', () => {
     expect(root.querySelector('select').value).toBe('PRIVATE-OPTION-VALUE')
   })
 
-  it.each([false, true])('prunes blocked descendants from selected option text with explicit value: %s', async explicitValue => {
+  it.each([[false, true], [true, true], [false, false], [true, false]])('prunes selected option descendants with explicit value %s and redact plugin %s', async (explicitValue, redact) => {
     const root = mount('<select aria-label="Choice"></select>')
     const select = root.querySelector('select')
     const option = document.createElement('option')
@@ -199,9 +199,9 @@ describe('shared redactInputs policy in semantic exports', () => {
     option.selected = true
     const original = root.outerHTML
     const originalValue = select.value
-    const out = await outputs(await snapdom(root, { ...options, plugins: [
-      ...semanticPlugins(), redactInputs({ blocks: '.private' }),
-    ] }))
+    const plugins = semanticPlugins()
+    if (redact) plugins.push(redactInputs({ blocks: '.private' }))
+    const out = await outputs(await snapdom(root, { ...options, plugins, exclude: redact ? undefined : '.private' }))
     expect(JSON.stringify(out)).not.toContain('PRIVATE-')
     const node = flatten(out.tree.root).find(entry => entry.tag === 'select')
     expect(node.state.value.replace(/\s+/g, ' ')).toBe('Public choice')

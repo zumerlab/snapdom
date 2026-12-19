@@ -69,7 +69,7 @@
 
     <section class="prose">
       <h2 id="what-you-re-looking-at">What you're looking at</h2>
-      <p>The left card is editable HTML on a white background with solid-colored boxes, the shape the stream plugin patches best. The right pane is a <code>&lt;pre&gt;</code>. On every frame the plugin hands over its canvas, the text is recomputed and replaced. Pick a character set, change the width, or switch to color to see each character carry the pixel it came from.</p>
+      <p>The left card is editable HTML on a white background with solid-colored boxes, the shape the stream plugin patches best. The right pane is a <code>&lt;pre&gt;</code>. On every frame the plugin hands over its canvas, the text is recomputed and replaced. Pause the cube to isolate keystrokes. Changing the width, character set or colors reuses the current canvas without restarting the stream.</p>
     </section>
 
     <section class="prose">
@@ -87,6 +87,7 @@
           <label>Width <input id="lamWidth" type="range" min="40" max="140" value="90"> <output id="lamWidthOut">90</output></label>
           <label><input id="lamColor" type="checkbox"> Color</label>
           <label><input id="lamInvert" type="checkbox"> Invert</label>
+          <button class="demo-act is-primary" id="lamPause">Pause animation</button>
         </div>
         <div class="lam-workspace">
           <div class="lam-pane">
@@ -158,49 +159,67 @@ await live.ready
   <script type="module">
     // Raw ES modules from unpkg: esm.sh builds a package on first request and can time out on a fresh release.
     import { stream } from 'https://unpkg.com/@zumer/snapdom-stream@1/index.js'
-    import { asciiFromCanvas } from 'https://unpkg.com/@zumer/snapdom-plugins@5/ascii-export.js'
+    import { asciiFromCanvas } from 'https://unpkg.com/@zumer/snapdom-plugins@6/ascii-export.js'
 
     const card = document.getElementById('lamCard'), out = document.getElementById('lamOut'), stats = document.getElementById('lamStats')
     const charset = document.getElementById('lamCharset'), width = document.getElementById('lamWidth'), widthOut = document.getElementById('lamWidthOut')
     const color = document.getElementById('lamColor'), invert = document.getElementById('lamInvert')
 
+    const pause = document.getElementById('lamPause')
+    let paused = matchMedia('(prefers-reduced-motion: reduce)').matches
+    let visible = false
+    function motion() {
+      card.style.setProperty('--lam-play', visible && !paused ? 'running' : 'paused')
+      pause.textContent = paused ? 'Play animation' : 'Pause animation'
+    }
+    pause.onclick = () => { paused = !paused; motion() }
     let live = null, frames = 0, patched = 0, times = []
     function report() {
       const med = times.length ? times.slice().sort((a, b) => a - b)[times.length >> 1] : 0
       stats.textContent = `${frames} frames · ${patched} patched · ascii ${med.toFixed(2)} ms per frame`
     }
-    async function start() {
-      live?.stop()
-      try {
-        const options = { width: Number(width.value), charset: charset.value, format: color.checked ? 'html' : 'text', invert: invert.checked }
-        live = stream(card, {
-          fps: 15,
-          onFrame(frame) {
-            frames++; if (!frame.full) patched++
-            const t0 = performance.now()
-            const text = asciiFromCanvas(frame.canvas, options)
-            // Colored output comes wrapped in its own <pre>; the spans go into ours.
-            if (color.checked) out.innerHTML = text.replace(/^<pre[^>]*>/, '').replace(/<\/pre>$/, ''); else out.textContent = text
-            times.push(performance.now() - t0); if (times.length > 60) times.shift()
-            report()
-          }
-        })
-        await live.ready
-      } catch (error) {
-        stats.textContent = `Could not start the stream: ${error.message}`
-      }
+    function render(canvas) {
+      const t0 = performance.now()
+      const text = asciiFromCanvas(canvas, {
+        width: Number(width.value), charset: charset.value,
+        format: color.checked ? 'html' : 'text', invert: invert.checked,
+      })
+      if (color.checked) out.innerHTML = text.replace(/^<pre[^>]*>/, '').replace(/<\/pre>$/, '')
+      else out.textContent = text
+      times.push(performance.now() - t0)
+      if (times.length > 60) times.shift()
+      report()
     }
-    // The options are fixed when the stream starts, so a control change restarts it.
-    for (const el of [charset, color, invert]) el.addEventListener('change', start)
-    width.addEventListener('input', () => { widthOut.value = width.value })
-    width.addEventListener('change', start)
-    addEventListener('pagehide', () => live?.stop())
-    // Run only while the demo is on screen: the cube spins and the stream captures at 15 fps.
-    const demo = document.querySelector('.lab-ascii-mirror')
+    function failed(error) {
+      live = null
+      stats.textContent = `Stream stopped. ${error.message}`
+    }
+    function sync() {
+      motion()
+      if (!visible) { live?.stop(); live = null; return }
+      if (live) return
+      live = stream(card, {
+        fps: 15,
+        onFrame(frame) {
+          frames++
+          if (!frame.full) patched++
+          render(frame.canvas)
+        },
+        onError: failed,
+      })
+      live.ready.catch(failed)
+    }
+    // Conversion settings change the preview, never the captured element.
+    for (const el of [charset, color, invert, width]) el.addEventListener('input', () => {
+      widthOut.value = width.value
+      if (live?.stats.full) render(live.canvas)
+    })
+    addEventListener('pagehide', () => { live?.stop(); live = null })
+    addEventListener('pageshow', event => { if (event.persisted) sync() })
     new IntersectionObserver(([entry]) => {
-      card.style.setProperty('--lam-play', entry.isIntersecting ? 'running' : 'paused')
-      if (entry.isIntersecting) { if (!live) start() } else { live?.stop(); live = null }
-    }, { rootMargin: '80px' }).observe(demo)
+      visible = entry.isIntersecting
+      sync()
+    }, { rootMargin: '80px' }).observe(document.querySelector('.lab-ascii-mirror'))
   </script>
 </body>
 </html>

@@ -53,6 +53,13 @@ const statusLine = panel?.querySelector('.demo-panel-status')
 const note = panel?.querySelector('.demo-note')
 const buttons = panel ? Object.fromEntries([...panel.querySelectorAll('[data-act]')].map(b => [b.dataset.act, b])) : {}
 let baseline = null
+let recording = null
+
+function discardPrint(figure) {
+  const url = figure.querySelector('[src^="blob:"], [href^="blob:"]')
+  if (url) URL.revokeObjectURL(url.src || url.href)
+  figure.remove()
+}
 
 const empty = text => {
   const box = document.createElement('div')
@@ -93,11 +100,16 @@ function resetDemo() {
   const mode = topic.dataset.demo
   const [label, status, idle] = IDLE[mode]
   baseline = null
+  results.querySelectorAll('.demo-print').forEach(discardPrint)
   resultLabel.textContent = label
   statusLine.textContent = mode === 'compare' ? `Runs SnapDOM and ${topic.dataset.lib} on the same element.` : status
   empty(topic.dataset.method === 'download' ? 'The file goes to your downloads' : idle)
   buttons.run.hidden = mode === 'diff' || mode === 'pair'
   buttons.run.textContent = mode === 'compare' ? 'Run both' : 'Run'
+  if (['gif', 'video'].includes(topic.dataset.transform)) {
+    buttons.run.textContent = topic.dataset.transform === 'gif' ? 'Record GIF' : 'Record video'
+    statusLine.textContent = 'Record three seconds of the live timer. You can cancel at any time.'
+  }
   buttons.baseline.hidden = buttons.compare.hidden = !buttons.run.hidden
   buttons.baseline.classList.add('is-primary')
   buttons.compare.classList.remove('is-primary')
@@ -155,6 +167,11 @@ async function runCompare() {
 }
 
 async function run() {
+  if (recording) {
+    recording.abort()
+    buttons.run.disabled = true
+    return
+  }
   if (topic.dataset.demo === 'compare') {
     setBusy(true)
     await runCompare().catch(error => { statusLine.textContent = fail(error) })
@@ -162,7 +179,15 @@ async function run() {
     return
   }
   const { method = 'toPng', options, prepare, transform } = topic.dataset
+  const media = transform === 'gif' || transform === 'video'
+  let ticker, clock
   setBusy(true)
+  if (media) {
+    recording = new AbortController()
+    buttons.run.disabled = false
+    buttons.run.textContent = 'Cancel recording'
+    statusLine.textContent = 'Preparing the recorder…'
+  }
   try {
     const snapdom = await loadSnapdom()
     const opts = options ? JSON.parse(options) : {}
@@ -187,10 +212,28 @@ async function run() {
       statusLine.textContent = `Downloaded snapdom-demo.png · ${Math.round(performance.now() - t0)} ms`
       return
     }
+    if (media) {
+      recording.signal.throwIfAborted()
+      clock = document.createElement('strong')
+      clock.style.cssText = 'display:block;font:700 24px Roboto,sans-serif;font-variant-numeric:tabular-nums;color:#1b2f73'
+      clock.textContent = '0.0 s'
+      card.append(clock)
+      statusLine.textContent = 'Recording the live timer…'
+      ticker = setInterval(() => { clock.textContent = ((performance.now() - t0) / 1000).toFixed(1) + ' s' }, 100)
+    }
     const result = await snapdom(card, opts)
-    let node
+    let node, download
     if (output) {
-      const value = await result[output[2]](transform === 'map' ? { image: 'annotated' } : transform === 'ascii' ? { width: 46 } : transform === 'gif' ? { fps: 4, duration: 1000 } : transform === 'video' ? { fps: 8, duration: 1500 } : {})
+      const exportOptions = {}
+      if (transform === 'map') exportOptions.image = 'annotated'
+      if (transform === 'ascii') exportOptions.width = 46
+      if (media) {
+        exportOptions.fps = transform === 'gif' ? 8 : 12
+        exportOptions.duration = 3000
+        exportOptions.signal = recording.signal
+      }
+      const value = await result[output[2]](exportOptions)
+      if (media) recording.signal.throwIfAborted()
       if (transform === 'gif') {
         node = new Image(); node.src = URL.createObjectURL(value); node.alt = 'Recorded GIF'
       } else if (transform === 'video') {
@@ -202,16 +245,31 @@ async function run() {
       } else if (transform === 'vector') {
         node = new Image(); node.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(value); node.alt = 'Vector artwork'
       } else node = typeof value === 'string' ? value : JSON.stringify(value, null, 2)
+      if (media) {
+        const ext = transform === 'gif' ? 'gif' : value.type.includes('mp4') ? 'mp4' : 'webm'
+        download = document.createElement('a')
+        download.href = node.src
+        download.download = 'snapdom-demo.' + ext
+        download.textContent = `Save ${ext.toUpperCase()} · ${(value.size / 1024).toFixed(1)} KB`
+      }
     } else node = await result[method === 'result' ? 'toPng' : method]()
     const ms = Math.round(performance.now() - t0)
     const w = node.naturalWidth || node.width, h = node.naturalHeight || node.height
     if (!results.querySelector('.demo-print')) results.replaceChildren()
-    results.prepend(print(node, `${w ? w + ' × ' + h + ' px · ' : ''}${ms} ms`))
-    results.querySelectorAll('.demo-print:nth-child(n+3)').forEach(n => n.remove())
+    const figure = print(node, `${w ? w + ' × ' + h + ' px · ' : ''}${ms} ms`)
+    if (download) figure.append(download)
+    results.prepend(figure)
+    results.querySelectorAll('.demo-print:nth-child(n+3)').forEach(discardPrint)
     statusLine.textContent = `Done · ${ms} ms`
   } catch (error) {
-    statusLine.textContent = fail(error)
+    statusLine.textContent = recording?.signal.aborted ? 'Recording cancelled.' : fail(error)
   } finally {
+    if (media) {
+      clearInterval(ticker)
+      clock?.remove()
+      recording = null
+      buttons.run.textContent = 'Record again'
+    }
     setBusy(false)
   }
 }
@@ -303,6 +361,7 @@ function configureDemo() {
 }
 
 if (panel) {
+  addEventListener('pagehide', () => recording?.abort())
   buttons.run.addEventListener('click', run)
   buttons.baseline.addEventListener('click', takeBaseline)
   buttons.compare.addEventListener('click', compare)

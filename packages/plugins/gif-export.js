@@ -7,6 +7,7 @@
  * Returns a Blob (image/gif). Use opts.download to also trigger a file download.
  *
  * @param {Object} [options]
+ * @param {AbortSignal} [options.signal] - Cancel recording without a partial download.
  * @param {number}  [options.fps=10] - Frames per second
  * @param {number}  [options.duration=2000] - Total duration in ms (ignored if options.frames is set)
  * @param {number}  [options.frames] - Explicit frame count (overrides duration)
@@ -17,7 +18,7 @@
  * @param {string}  [options.filename='capture.gif'] - Download filename
  * @returns {Object} SnapDOM plugin
  */
-import { rememberCanvas, exportOption, frameOptions } from './capture-frames.js';
+import { rememberCanvas, exportOption, frameOptions, frameDelay } from './capture-frames.js';
 
 export function gifExport(options = {}) {
   const {
@@ -41,8 +42,8 @@ export function gifExport(options = {}) {
           const el = ctx.element;
           if (!el) throw new Error('[SnapDOM] gif-export: there is no element to record.');
 
-          const recording = frameOptions(ctx, opts, { fps, duration, frames: frameOpt, scale, background }, 'gif-export');
-          const { fps: _fps, count: _count, background: _bg } = recording;
+          const recording = frameOptions(ctx, opts, { fps, duration, frames: frameOpt, scale, background, signal: options.signal }, 'gif-export');
+          const { fps: _fps, count: _count, background: _bg, signal } = recording;
           const colors = exportOption(ctx, opts, 'maxColors', maxColors);
           if (!Number.isFinite(colors)) throw new RangeError('[SnapDOM] gif-export: maxColors must be finite');
           const _max = Math.min(256, Math.max(2, Math.floor(colors)));
@@ -50,23 +51,29 @@ export function gifExport(options = {}) {
           if (!Number.isInteger(_repeat) || _repeat < -1 || _repeat > 65535) throw new RangeError('[SnapDOM] gif-export: repeat must be an integer from -1 to 65535');
           const delayCs = Math.max(2, Math.round(100 / _fps)); // GIF delay unit is 1/100 s
 
-          let W = 0, H = 0;
-          const frames = [];
+          // Retain only encoded bytes between frames. Reuse a single readback canvas
+          // and count capture + encoding time toward the frame interval.
+          const stage = document.createElement('canvas');
+          let fx, encode;
+          const chunks = [];
           for (let i = 0; i < _count; i++) {
+            const start = performance.now();
             const src = await recording.next();
-            if (i === 0) { W = src.width; H = src.height; }
-            const fc = document.createElement('canvas');
-            fc.width = W; fc.height = H;
-            const fx = fc.getContext('2d');
-            fx.fillStyle = _bg;
-            fx.fillRect(0, 0, W, H);
-            fx.drawImage(src, 0, 0, W, H);
-            frames.push(fx.getImageData(0, 0, W, H));
-            if (i < _count - 1) await new Promise(r => setTimeout(r, 1000 / _fps));
+            if (!i) {
+              stage.width = src.width; stage.height = src.height;
+              fx = stage.getContext('2d', { willReadFrequently: true });
+              fx.fillStyle = _bg;
+              encode = gifEncoder(_count, stage.width, stage.height, _max, delayCs, _repeat);
+            }
+            const { width, height } = stage;
+            fx.clearRect(0, 0, width, height);
+            fx.fillRect(0, 0, width, height);
+            fx.drawImage(src, 0, 0, width, height);
+            chunks.push(encode(fx.getImageData(0, 0, width, height).data));
+            if (i < _count - 1) await frameDelay(Math.max(0, 1000 / _fps - (performance.now() - start)), signal);
           }
-
-          const bytes = encodeGif(frames, W, H, _max, delayCs, _repeat);
-          const blob = new Blob([bytes], { type: 'image/gif' });
+          signal?.throwIfAborted();
+          const blob = new Blob(chunks, { type: 'image/gif' });
 
           const dl = opts.download;
           if (dl) {
@@ -86,7 +93,7 @@ export function gifExport(options = {}) {
 
 /* ── GIF89a encoder (no dependencies) ─────────────────────────────────────── */
 
-function encodeGif(frames, w, h, maxColors, delayCs, repeat) {
+function gifEncoder(count, w, h, maxColors, delayCs, repeat) {
   const out = [];
   const byte = b => out.push(b & 0xff);
   const short = s => { out.push(s & 0xff); out.push((s >> 8) & 0xff); };
@@ -98,7 +105,7 @@ function encodeGif(frames, w, h, maxColors, delayCs, repeat) {
   byte(0);    // background color index
   byte(0);    // pixel aspect ratio
 
-  if (frames.length > 1 && repeat >= 0) {
+  if (count > 1 && repeat >= 0) {
     byte(0x21); byte(0xff); byte(0x0b);
     str('NETSCAPE2.0');
     byte(0x03); byte(0x01);
@@ -106,8 +113,8 @@ function encodeGif(frames, w, h, maxColors, delayCs, repeat) {
     byte(0x00);
   }
 
-  for (const frame of frames) {
-    const { palette, indices, bits } = quantizeFrame(frame.data, maxColors);
+  return data => {
+    const { palette, indices, bits } = quantizeFrame(data, maxColors);
     const tableSize = 1 << bits;
 
     // Graphic Control Extension
@@ -139,10 +146,11 @@ function encodeGif(frames, w, h, maxColors, delayCs, repeat) {
       p += n;
     }
     byte(0x00);
-  }
-
-  byte(0x3b);
-  return new Uint8Array(out);
+    if (--count === 0) byte(0x3b);
+    const chunk = new Uint8Array(out);
+    out.length = 0;
+    return chunk;
+  };
 }
 
 function quantizeFrame(data, maxColors) {
@@ -162,14 +170,14 @@ function quantizeFrame(data, maxColors) {
   let bits = 1;
   while ((1 << bits) < palette.length) bits++;
 
-  const keyToIndex = new Map();
-  for (const c of colors) {
-    keyToIndex.set((c.r << 16) | (c.g << 8) | c.b, nearest(palette, c.r, c.g, c.b));
+  for (let i = 0; i < colors.length; i++) {
+    const c = colors[i];
+    hist.set((c.r << 16) | (c.g << 8) | c.b, colors.length <= maxColors ? i : nearest(palette, c.r, c.g, c.b));
   }
 
   const indices = new Uint8Array(data.length / 4);
   for (let i = 0, j = 0; i < data.length; i += 4, j++) {
-    indices[j] = keyToIndex.get((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+    indices[j] = hist.get((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
   }
   return { palette, indices, bits };
 }

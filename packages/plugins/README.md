@@ -89,7 +89,7 @@ snapdom(el, { plugins: [timestampOverlay({ position: 'top-right', format: 'date'
 | `position` | `string` | `'bottom-right'` | `'top-left'` \| `'top-right'` \| `'bottom-left'` \| `'bottom-right'` |
 | `background` | `string` | `'rgba(0,0,0,0.6)'` | Label background color |
 | `color` | `string` | `'#fff'` | Label text color |
-| `fontSize` | `number` | `11` | Font size in px |
+| `fontSize` | `number` | `11` | Positive, finite font size in px |
 
 ---
 
@@ -225,12 +225,16 @@ console.log(art);
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `width` | `number` | `80` | Character width of output |
-| `charset` | `string` | `' .:-=+*#%@'` | Characters from lightest to darkest |
+| `charset` | `string` or `string[]` | `' .:-=+*#%@'` | Characters from lightest to darkest |
 | `invert` | `boolean` | `false` | Invert luminance mapping |
 | `format` | `'text' \| 'html'` | `'text'` | Plain text, or colored HTML in a `<pre>` |
 | `contrast` | `number` | `0` | Non-negative luminance contrast boost |
 
 `toAscii({ width, charset, invert, format, contrast })` overrides any of them per call.
+
+A transparent pixel maps to white by default. Use a nonempty string for a Unicode
+ramp or an array of nonempty strings for multi-character entries. HTML escapes each
+entry. Wait for an image to decode or for a video frame to be available.
 
 The conversion is also exported on its own. `asciiFromCanvas(source, options)` turns any
 drawable (a canvas, an image, a video frame) into ASCII with the same options. Run it on every
@@ -445,6 +449,8 @@ the drawn canvas for an exact file or loads `jpegxl/decode` for a lossy one.
 
 Adds `toGif()`, which records the live element and returns an `image/gif` Blob. Its built-in
 GIF89a encoder uses median-cut quantization and LZW, with no encoding dependency.
+It encodes one frame at a time, reuses the drawing canvas and holds the compressed
+chunks until the Blob is ready. Capture and encoding time count toward the interval.
 
 ```js
 import { gifExport } from '@zumer/snapdom-plugins/gif-export';
@@ -459,6 +465,7 @@ await result.toGif({ download: 'animation.gif' });
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `fps` | `number` | `10` | Frames per second |
+| `signal` | `AbortSignal` | none | Cancel recording without a partial download |
 | `duration` | `number` | `2000` | Total duration in ms (ignored if `frames` is set) |
 | `frames` | `number` | none | Explicit frame count (overrides `duration`) |
 | `maxColors` | `number` | `256` | Palette size per frame (2–256) |
@@ -495,6 +502,7 @@ filenames and `download` strings are used as supplied.
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `fps` | `number` | `10` | Frames per second |
+| `signal` | `AbortSignal` | none | Cancel recording without a partial download |
 | `duration` | `number` | `2000` | Total duration in ms (ignored if `frames` is set) |
 | `frames` | `number` | none | Explicit frame count (overrides `duration`) |
 | `background` | `string` | `'#ffffff'` | Color composited under transparent pixels |
@@ -506,6 +514,25 @@ Requires `MediaRecorder` and `canvas.captureStream()`, which may be unavailable 
 environments. Per-call `opts` override constructor options and accept `download`
 (`boolean | string`). Recording starts at the call and preserves capture options as GIF
 recording does. MediaRecorder uses a real-time clock, so slow captures can stretch duration.
+
+### Cancel a GIF or video
+
+In the development build, pass an `AbortSignal` to the factory or to one export. Cancellation interrupts a wait
+between frames. An in-flight capture can finish before the export rejects with
+`signal.reason`. Other exports on the result remain available.
+
+```js
+const controller = new AbortController()
+cancelButton.onclick = () => controller.abort()
+try {
+  const blob = await result.toMp4({ duration: 5000, signal: controller.signal })
+  console.log(blob.type, blob.size)
+} catch (error) {
+  if (!controller.signal.aborted) throw error
+}
+```
+
+The same pattern works with `result.toGif()`. Create a new controller for each recording.
 
 ## Plugin registration
 
@@ -529,6 +556,13 @@ const result = await snapdom(element, {
 Per-capture plugins run before global ones. Duplicate plugin names are skipped automatically.
 
 ---
+
+## Run the tests
+
+From the repository root, run `npm run test:plugins:local` for the toolbox and Stream
+or prefix it with `BROWSER=all` to cover Chromium, Firefox and WebKit. The full
+`npm run test:plugins` also runs the installed sibling checkouts of PDF and Vector.
+Use `npm run site` to try the local modules under `/plugins/`.
 
 ## Build your own plugin
 

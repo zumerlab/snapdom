@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { snapdom } from '../src/api/snapdom.js'
 import { clearPlugins } from '../src/core/plugins.js'
+import { recordCanvas } from '../packages/stream/index.js'
 import { gifExport } from '../packages/plugins/gif-export.js'
 import { videoExport } from '../packages/plugins/video-export.js'
 
@@ -261,4 +262,40 @@ describe('recording plugins preserve v3 capture contracts', () => {
     await result.toMp4({ frames: 1, fps: 100, download: true, filename: 'explicit.mp4' })
     expect(names).toEqual(['animation.gif', 'explicit.gif', 'direct.gif', 'animation.mp4', 'explicit.mp4'])
   })
+})
+
+it.each(['gif', 'video'])('aborts %s before the first frame or during a long pause and frees the queue', async kind => {
+  const controller = new AbortController()
+  const failure = new Error('cancelled')
+  const rec = recorder()
+  const result = await snapdom(source(), { plugins: [gifExport(), videoExport()] })
+  const record = opts => kind === 'gif' ? result.toGif(opts) : result.toMp4(opts)
+  // Wait for the frame delay to subscribe, even when the first capture is slow.
+  const listening = vi.spyOn(controller.signal, 'addEventListener')
+  const first = record({ fps: 0.1, frames: 2, signal: controller.signal })
+  await vi.waitFor(() => expect(listening).toHaveBeenCalledWith('abort', expect.any(Function), expect.anything()))
+  controller.abort(failure)
+  await expect(first).rejects.toBe(failure)
+  await expect(record({ signal: controller.signal })).rejects.toBe(failure)
+  if (kind === 'video') {
+    expect(rec.instances).toHaveLength(1)
+    expect(rec.streams[0].getTracks()[0].stop).toHaveBeenCalledOnce()
+  }
+  expect(await record({ frames: 1, fps: 50 })).toBeInstanceOf(Blob)
+})
+
+it.each(['done', 'error', 'constructor'])('recordCanvas releases the track on %s', async mode => {
+  const failure = new Error('failed')
+  const rec = recorder({ error: mode === 'error' && failure, constructorError: mode === 'constructor' && failure })
+  const create = () => recordCanvas(document.createElement('canvas'), { duration: 10000 })
+  if (mode === 'constructor') expect(create).toThrow(failure)
+  else {
+    const recording = create()
+    if (mode === 'error') await expect(recording.done).rejects.toBe(failure)
+    else {
+      expect(recording.stop()).toBe(recording.done)
+      expect((await recording.stop()).size).toBeGreaterThan(0)
+    }
+  }
+  expect(rec.streams[0].getTracks()[0].stop).toHaveBeenCalledOnce()
 })

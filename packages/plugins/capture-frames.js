@@ -66,11 +66,13 @@ export function captureInputs(ctx, opts) {
  * __tests__/plugin.recording.contract.test.js and __tests__/plugin.recording.memo.test.js.
  * @param {object} ctx - Export context containing the live source element
  * @param {object} opts - Normalized per-export options
- * @param {{fps:number,duration:number,frames?:number|null,scale?:number,background:string}} defaults
+ * @param {{fps:number,duration:number,frames?:number|null,scale?:number,background:string,signal?:AbortSignal}} defaults
  * @param {string} name - Plugin name for validation errors
- * @returns {{fps:number,count:number,background:string,next:()=>Promise<HTMLCanvasElement>}}
+ * @returns {{fps:number,count:number,background:string,signal?:AbortSignal,next:()=>Promise<HTMLCanvasElement>}}
  */
 export function frameOptions(ctx, opts, defaults, name) {
+  const signal = exportOption(ctx, opts, 'signal', defaults.signal);
+  signal?.throwIfAborted();
   const fps = exportOption(ctx, opts, 'fps', defaults.fps);
   const duration = exportOption(ctx, opts, 'duration', defaults.duration);
   const frames = exportOption(ctx, opts, 'frames', defaults.frames);
@@ -85,13 +87,30 @@ export function frameOptions(ctx, opts, defaults, name) {
   const capture = captureInputs(ctx, opts);
   capture.scale = scale;
   return {
-    fps, count,
+    fps, count, signal,
     background: exportOption(ctx, opts, 'background', defaults.background),
     async next() {
       // Always recapture the live element, including the FIRST frame of a deferred export.
+      signal?.throwIfAborted();
       const result = await snapdom(ctx.element, capture);
+      signal?.throwIfAborted();
       const canvas = canvases.get(result.meta);
-      return canvas ? canvas({ crop: opts.crop }) : result.toCanvas({ crop: opts.crop });
+      const frame = await (canvas ? canvas({ crop: opts.crop }) : result.toCanvas({ crop: opts.crop }));
+      signal?.throwIfAborted();
+      return frame;
     },
   };
+}
+
+// A cancelled low-fps recording must not hold the export queue until its next frame.
+export function frameDelay(ms, signal) {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
 }

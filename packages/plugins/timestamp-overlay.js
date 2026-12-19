@@ -22,6 +22,8 @@ export function timestampOverlay(options = {}) {
     fontSize = 11,
   } = options;
 
+  if (!Number.isFinite(fontSize) || fontSize <= 0) throw new RangeError('[SnapDOM] timestamp-overlay: fontSize must be positive and finite');
+
   function getTimestamp() {
     const now = new Date();
     if (typeof format === 'function') return format(now);
@@ -45,13 +47,11 @@ export function timestampOverlay(options = {}) {
     name: 'timestamp-overlay',
 
     afterClone(ctx) {
-      const label = document.createElement('div');
+      const label = ctx.clone.ownerDocument.createElement('div');
       label.textContent = getTimestamp();
       label.style.cssText = `
         position:absolute;
-        ${posMap[position] || posMap['bottom-right']};
-        background:${background};
-        color:${color};
+        ${Object.hasOwn(posMap, position) ? posMap[position] : posMap['bottom-right']};
         font-size:${fontSize}px;
         padding:2px 6px;
         border-radius:3px;
@@ -60,6 +60,8 @@ export function timestampOverlay(options = {}) {
         z-index:999999;
         line-height:1.4;
       `;
+      label.style.background = background;
+      label.style.color = color;
       ctx.clone.style.position = 'relative';
       ctx.clone.appendChild(label);
     }

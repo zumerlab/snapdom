@@ -9,6 +9,7 @@
  * reflects what was actually produced.
  *
  * @param {Object} [options]
+ * @param {AbortSignal} [options.signal] - Cancel recording without a partial download.
  * @param {number} [options.fps=10] - Frames per second
  * @param {number} [options.duration=2000] - Total duration in ms (ignored if options.frames is set)
  * @param {number} [options.frames] - Explicit frame count (overrides duration)
@@ -18,7 +19,7 @@
  * @param {string} [options.filename] - Download filename (default follows the recorded container)
  * @returns {Object} SnapDOM plugin
  */
-import { rememberCanvas, exportOption, frameOptions } from './capture-frames.js';
+import { rememberCanvas, exportOption, frameOptions, frameDelay } from './capture-frames.js';
 
 const MIME_CANDIDATES = [
   'video/mp4;codecs=avc1',
@@ -55,9 +56,10 @@ export function videoExport(options = {}) {
           const el = ctx.element;
           if (!el) throw new Error('[SnapDOM] video-export: there is no element to record.');
 
-          const recording = frameOptions(ctx, opts, { fps, duration, frames: frameOpt, scale, background }, 'video-export');
-          const { fps: _fps, count: _count, background: _bg } = recording;
+          const recording = frameOptions(ctx, opts, { fps, duration, frames: frameOpt, scale, background, signal: options.signal }, 'video-export');
+          const { fps: _fps, count: _count, background: _bg, signal } = recording;
           const _bitrate = exportOption(ctx, opts, 'bitrate', bitrate);
+          if (_bitrate != null && (!Number.isFinite(_bitrate) || _bitrate <= 0)) throw new RangeError('[SnapDOM] video-export: bitrate must be positive and finite');
           const frameMs = 1000 / _fps;
 
           // 1) Recapture the live first frame, retaining the caller's capture policy.
@@ -79,6 +81,7 @@ export function videoExport(options = {}) {
           stage.width = W; stage.height = H;
           const sctx = stage.getContext('2d');
           const paint = (src) => {
+            sctx.clearRect(0, 0, W, H);
             sctx.fillStyle = _bg;
             sctx.fillRect(0, 0, W, H);
             sctx.drawImage(src, 0, 0, W, H);
@@ -110,7 +113,7 @@ export function videoExport(options = {}) {
             // every wait below still observes the original rejection and exits the recorder.
             failed.catch(() => {});
             const wait = promise => Promise.race([promise, failed]);
-            const sleep = ms => wait(new Promise(resolve => setTimeout(resolve, ms)));
+            const sleep = ms => wait(frameDelay(ms, signal));
 
             rec.start();
             paint(firstSrc);
@@ -132,6 +135,8 @@ export function videoExport(options = {}) {
             for (const track of stream?.getTracks() || []) track.stop();
           }
 
+          signal?.throwIfAborted();
+          if (!chunks.length) throw new Error('[SnapDOM] video-export: no video data received. Try a longer recording or a supported browser.');
           const actualType = (rec.mimeType || chunks.find(chunk => chunk.type)?.type || mimeType || 'video/webm').split(';')[0];
           const isMp4 = actualType.startsWith('video/mp4');
           const blob = new Blob(chunks, { type: actualType });

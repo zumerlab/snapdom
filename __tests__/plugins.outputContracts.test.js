@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { snapdom } from '../src/index.js'
-import { asciiExport, colorTint, htmlExport, contextExport, agentMap } from '../packages/plugins/index.js'
+import { asciiExport, asciiFromCanvas, timestampOverlay, colorTint, htmlExport, contextExport, agentMap } from '../packages/plugins/index.js'
 
 afterEach(() => { document.body.innerHTML = '' })
 function element(html = '<button>Save</button>') {
@@ -40,4 +40,30 @@ describe('official plugin output contracts', () => {
     expect((await result.toAgentMap()).map[0].n).toBe('Save')
     expect(() => colorTint({ opacity: 2 })).toThrow('opacity')
   })
+})
+
+it('maps transparent stream pixels to white and escapes multi-character ramps', () => {
+  const source = document.createElement('canvas')
+  source.width = 2
+  source.height = 1
+  source.getContext('2d').fillRect(1, 0, 1, 1)
+  const ramp = { width: 2, charset: [' ', '<&>'] }
+  expect(asciiFromCanvas(source, ramp)).toBe(' <&>\n')
+  expect(asciiFromCanvas(source, { ...ramp, format: 'html' })).toContain('&lt;&amp;&gt;')
+  for (const opts of [{ width: Infinity }, { charset: [] }, { contrast: -1 }, { format: 'svg' }]) {
+    expect(() => asciiFromCanvas(source, opts)).toThrow('ascii-export')
+  }
+  source.width = 0
+  expect(() => asciiFromCanvas(source)).toThrow('nonempty')
+})
+
+it('truncates context without splitting emoji and rejects invalid map settings', async () => {
+  const result = await snapdom(element('a🟢bc'), { ...options, plugins: [contextExport(), agentMap()] })
+  expect((await result.toContext({ format: 'json', maxTextLength: 3 })).root.text).toBe('a…')
+  const label = 'x'.repeat(39)
+  const select = await snapdom(element(`<select><option>${label}🟢</option></select>`), { ...options, plugins: [contextExport()] })
+  expect((await select.toContext({ format: 'json' })).root.state.value).toBe(label)
+  await expect(result.toAgentMap({ imageFormat: 'unsupported' })).rejects.toThrow('imageFormat')
+  await expect(result.toAgentMap({ imageQuality: 2 })).rejects.toThrow('imageQuality')
+  expect(() => timestampOverlay({ fontSize: -1 })).toThrow('fontSize')
 })

@@ -173,6 +173,12 @@ function permittedOptionText(node, exclude) {
   return Array.from(node.childNodes, child => permittedOptionText(child, exclude)).join('')
 }
 
+// Preserve complete UTF-16 surrogate pairs at both text limits.
+function prefix(text, end) {
+  const last = text.charCodeAt(end - 1)
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end)
+}
+
 function nodeState(el, { attribute, policy, exclude }) {
   const s = {}
   const redacts = policy ? name => policy.redactsAttribute(el, name) : NEVER
@@ -197,8 +203,8 @@ function nodeState(el, { attribute, policy, exclude }) {
     if (!blocked) {
       // DOM-created/customizable options can contain excluded descendants. Their text
       // must not return through selected state after the regular tree walk pruned it.
-      const text = policy ? permittedOptionText(option, exclude) : option.textContent
-      s.value = text.trim().slice(0, 40)
+      const text = option.childElementCount ? permittedOptionText(option, exclude) : option.textContent
+      s.value = prefix(text.trim(), 40)
     }
   }
   if (el.tagName === 'IMG' && !redacts('alt')) s.alt = attribute(el, 'alt') || ''
@@ -237,6 +243,7 @@ function buildNode(el, rootRect, maxNodes, geometry, state) {
 
   const children = []
   for (const c of renderedChildren(el)) {
+    if (state.truncated) break
     if (SKIP_TAGS.has(c.tagName) || isHidden(c)) continue
     const child = buildNode(c, rootRect, maxNodes, geometry, state)
     if (child) children.push(child)
@@ -262,7 +269,7 @@ function project(node, maxText, geometry) {
   if (node.id) out.id = node.id
   if (node.class) out.class = node.class
   if (geometry && node.box) out.box = [...node.box]
-  if (node.text) out.text = node.text.length > maxText ? node.text.slice(0, maxText - 1) + '…' : node.text
+  if (node.text) out.text = node.text.length > maxText ? prefix(node.text, maxText - 1) + '…' : node.text
   if (node.state) out.state = { ...node.state }
   if (node.children) out.children = node.children.map((c) => project(c, maxText, geometry))
   return out

@@ -99,11 +99,13 @@ export function agentMap(options = {}) {
           const wantImage = opts.image !== undefined ? opts.image : image;
           if (!meta) throw new Error('[SnapDOM] agent-map: this capture has no map to export.');
 
-          const format = opts.imageFormat || imageFormat;
+          const format = opts.imageFormat ?? imageFormat;
           const quality = opts.imageQuality ?? imageQuality;
           const maxWidth = opts.maxImageWidth ?? maxImageWidth;
           if (!Number.isFinite(maxWidth) || maxWidth < 1) throw new RangeError('[SnapDOM] agent-map: maxImageWidth must be positive');
           if (wantImage !== false && wantImage !== 'raw' && wantImage !== 'annotated') throw new TypeError('[SnapDOM] agent-map: image must be annotated, raw or false');
+          if (wantImage && !['png', 'jpeg', 'jpg', 'webp'].includes(format)) throw new TypeError('[SnapDOM] agent-map: imageFormat must be png, jpg or webp');
+          if (wantImage && (!Number.isFinite(quality) || quality < 0 || quality > 1)) throw new RangeError('[SnapDOM] agent-map: imageQuality must be between 0 and 1');
           const geometry = ctx.meta;
           const sourceW = geometry?.vbW || meta.dimensions.width || 1;
           const sourceH = geometry?.vbH || meta.dimensions.height || 1;
@@ -317,11 +319,11 @@ function deriveState(el, role, rect, attribute, policy, textOf, blocked) {
     const opt = el.options && el.options[el.selectedIndex];
     if (!opt || !blocked(opt)) {
       // HTMLOptionElement.text collapses ASCII whitespace, preserving nonbreaking spaces.
-      if (opt) s.selectedText = policy ? textOf(opt).replace(/[\t\n\f\r ]+/g, ' ').replace(/^ | $/g, '') : opt.text || '';
+      if (opt) s.selectedText = opt.childElementCount ? textOf(opt).replace(/[\t\n\f\r ]+/g, ' ').replace(/^ | $/g, '') : opt.text || '';
       if (!redacts('value') && !(opt && policy?.redactsAttribute(opt, 'value'))) {
         // Without an explicit value attribute, select.value derives from the option's
-        // text too, so use the same permitted text as selectedText under a privacy policy.
-        s.value = policy && opt && !opt.hasAttribute('value') ? s.selectedText : el.value;
+        // text too. Use the same permitted text even without a redaction plugin.
+        s.value = opt && !opt.hasAttribute('value') ? s.selectedText : el.value;
       }
     }
   } else if (el.tagName === 'DETAILS') {
