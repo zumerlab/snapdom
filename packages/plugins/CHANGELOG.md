@@ -1,5 +1,17 @@
 # Plugin changes
 
+## 6.1.0
+
+> 19 December 2026
+
+**Features**
+
+- **plugins:** support recording cancellation and encode GIFs incrementally [`42505bc`](https://github.com/zumerlab/snapdom/commit/42505bc59cbadac3fd4329ab800190d2c31625f2)
+
+**Docs**
+
+- link PDF and Vector to their repositories [`402c674`](https://github.com/zumerlab/snapdom/commit/402c674d7dad275ee20e9e38f761a276472fd691)
+
 ## Unreleased
 
 - Encode GIFs frame by frame and reuse the readback canvas. GIF and video accept an `AbortSignal`.
