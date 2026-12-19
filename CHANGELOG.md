@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file. 
 
+#### [v3.11.0](https://github.com/zumerlab/snapdom/compare/v3.10.2...v3.11.0)
+
+> 19 December 2026
+
+**Features**
+
+- **stream:** refresh live captures and preserve exclusions across repaints [`8957c3f`](https://github.com/zumerlab/snapdom/commit/8957c3f87729b90848236ecd745b2b1a08f56f40)
+- **plugins:** support recording cancellation and encode GIFs incrementally [`42505bc`](https://github.com/zumerlab/snapdom/commit/42505bc59cbadac3fd4329ab800190d2c31625f2)
+
+**Fixes**
+
+- **clone:** prevent cloned images from firing inline load and error handlers [`#621`](https://github.com/zumerlab/snapdom/pull/621)
+- **fonts:** honor excluded hosts before fetching stylesheets and fonts (#626) [`ac0afa7`](https://github.com/zumerlab/snapdom/commit/ac0afa7b9e6daa0c139ab1b382321f5eadc8dbf3)
+- **capture:** count setup work toward the first yield (#622) [`5061feb`](https://github.com/zumerlab/snapdom/commit/5061feb55c17008cb39a5f8780b9e6c5ff2ea544)
+- **clip:** keep fixed and sticky content aligned at clip edges (#624) [`837d6a6`](https://github.com/zumerlab/snapdom/commit/837d6a67c9548d15d1846666dbd8954fe8e21257)
+- **clip:** preserve the width of fixed boxes with wrapped text (#623) [`f09d131`](https://github.com/zumerlab/snapdom/commit/f09d13194de13d487c4c2655f4097fdb6f141027)
+- **raster:** release captured SVG data from RegExp state (#627) [`5dbc8e7`](https://github.com/zumerlab/snapdom/commit/5dbc8e792238793f07c92e44001198663f643726)
+- **clip:** preserve backdrop order with async resolveNode hooks (#625) [`89e2cf8`](https://github.com/zumerlab/snapdom/commit/89e2cf889b914ea30dca4263997cfd6eb73846ec)
+
+**Tests**
+
+- **plugins:** run workspace suites alongside PDF and Vector [`5aed71b`](https://github.com/zumerlab/snapdom/commit/5aed71b21bf19dfebf1f95c34a9396fbec49f14a)
+
 #### [v3.10.2](https://github.com/zumerlab/snapdom/compare/v3.10.1...v3.10.2)
 
 > 15 December 2026
