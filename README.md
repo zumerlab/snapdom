@@ -103,7 +103,7 @@ Products, each with its own landing page and reference:
 
 - [PDF](https://snapdom.dev/plugins/pdf/): a searchable, paginated PDF export with selectable text, links and optional form fields. Source: [zumerlab/snapdom-pdf](https://github.com/zumerlab/snapdom-pdf).
 - [Vector](https://snapdom.dev/plugins/vector/): editable SVG and Figma clipboard export. Source: [zumerlab/snapdom-vector](https://github.com/zumerlab/snapdom-vector).
-- [Stream](https://snapdom.dev/plugins/stream/): a live element as a canvas that repaints only what changed, for WebGL textures and video overlays.
+- [Stream](https://snapdom.dev/plugins/stream/): a live canvas for WebGL textures and video overlays. [Try the scoreboard](https://snapdom.dev/plugins/stream/#stream-demo) or see the [Stream reference](packages/stream/README.md).
 
 Toolbox: the [twelve smaller plugins](https://snapdom.dev/plugins/) are `redact-inputs`, `timestamp-overlay`, `replace-text`, `filter`, `color-tint`, `html-export`, `ascii-export`, `jxl`, `gif-export`, `video-export`, `context-export` and `agent-map`.
 
@@ -136,7 +136,7 @@ npm i @zumer/snapdom@latest @zumer/snapdom-plugins@latest
 npm i @zumer/snapdom-pdf@latest   # or @zumer/snapdom-vector, @zumer/snapdom-stream
 ```
 
-The toolbox requires SnapDOM 3.9.0 or newer within 3.x, Stream 3.4.0, PDF and Vector 3.8.3. `@zumer/snapdom-plugins` 5.x is the toolbox of twelve smaller plugins; PDF, Vector and Stream are their own packages. All MIT. The toolbox and Stream live under `packages/`; PDF and Vector have their own repositories, [snapdom-pdf](https://github.com/zumerlab/snapdom-pdf) and [snapdom-vector](https://github.com/zumerlab/snapdom-vector), each with its own issues.
+The toolbox requires SnapDOM 3.9.0 or newer within 3.x, Stream 3.4.0, PDF and Vector 3.8.3. `@zumer/snapdom-plugins` 6.x contains twelve plugins. PDF, Vector and Stream have separate npm packages. All MIT. The toolbox and Stream live under `packages/`; PDF and Vector have their own repositories, [snapdom-pdf](https://github.com/zumerlab/snapdom-pdf) and [snapdom-vector](https://github.com/zumerlab/snapdom-vector), each with its own issues.
 
 Or load it in a browser:
 
@@ -443,9 +443,11 @@ From this checkout:
 npm install
 npx playwright install
 npm test            # Chromium; test:firefox, test:webkit, or test:full for all three
+npm run test:plugins:local  # Stream, toolbox and integration tests. Set BROWSER=all for all engines.
+npm run test:plugins        # Also run ../snapdom-pdf and ../snapdom-vector with this build.
 ```
 
-Every test script runs `npm run check` (lint, types, release checks, bundle) and then the browser suite, visual demos included. Visual baselines live in `__snapshots__/`, which is not committed: on a fresh clone, record them once with `node scripts/vitest.mjs run --browser.headless` before relying on `npm test`. `npm run site` serves the docs with the local build. `npm test` never changes files; use `npm run lint:fix` to apply lint fixes. See [ARCHITECTURE.md](ARCHITECTURE.md) for implementation notes.
+The main test commands (`npm test`, `test:firefox`, `test:webkit` and `test:full`) run `npm run check` (lint, types, release checks, bundle) and then the browser suite, visual demos included. Visual baselines live in `__snapshots__/`, which is not committed: on a fresh clone, record them once with `node scripts/vitest.mjs run --browser.headless` before relying on `npm test`. `npm run site` serves the docs with the local build. `npm test` never changes files; use `npm run lint:fix` to apply lint fixes. See [ARCHITECTURE.md](ARCHITECTURE.md) for implementation notes.
 
 ## Contributors
 

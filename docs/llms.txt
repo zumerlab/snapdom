@@ -157,7 +157,9 @@ await snapdom(element, {
 
 ## Official plugins
 
-Import factories from their packages and pass instances through `plugins`. The toolbox is `@zumer/snapdom-plugins` 5.x; PDF, Vector and Stream are packages of their own: `@zumer/snapdom-pdf`, `@zumer/snapdom-vector` and `@zumer/snapdom-stream`. All of them need `@zumer/snapdom` 3.4.0 or newer within 3.x; the package major versions do not match. Every official plugin is MIT and has its own page under https://snapdom.dev/plugins/: landing pages for PDF, Vector and Stream, and one page per toolbox plugin with options and a live demo.
+Stream `refresh()` and `onError`, plus GIF and video cancellation via `signal`, require the development builds. With Stream 1.1.0, use `patches: false` for content with exclusions.
+
+Import factories from their packages and pass instances through `plugins`. The toolbox is `@zumer/snapdom-plugins` 6.x; PDF, Vector and Stream are packages of their own: `@zumer/snapdom-pdf`, `@zumer/snapdom-vector` and `@zumer/snapdom-stream`. Within SnapDOM 3.x, the toolbox needs 3.9.0 or newer, PDF and Vector need 3.8.3, and Stream needs 3.4.0. Every official plugin is MIT and has its own page under https://snapdom.dev/plugins/: landing pages for PDF, Vector and Stream, and one page per toolbox plugin with options and a live demo.
 
 - `filter({ preset?, filter? })`: CSS effects. Page: https://snapdom.dev/plugins/filter/
 - `colorTint({ color?, opacity? })`: color overlay. Page: https://snapdom.dev/plugins/color-tint/
@@ -165,15 +167,15 @@ Import factories from their packages and pass instances through `plugins`. The t
 - `timestampOverlay({ format?, position? })`: timestamp badge. Page: https://snapdom.dev/plugins/timestamp-overlay/
 - `redactInputs({ types?, autocomplete?, selector?, all?, mask?, blocks?, attributes? })`: masks input/textarea values, excludes blocks and removes named attributes; `<select>` values are not masked, hide them with `blocks`. Page: https://snapdom.dev/plugins/redact-inputs/
 - `asciiExport({ width?, charset?, invert? })`: `toAscii(opts?)` returns text; `width`, `charset` and `invert` can be overridden per call. Page: https://snapdom.dev/plugins/ascii-export/
-- `jxl({ effort?, codec? })`: `toJxl()` returns an `<img>`; `toBlob({ format: 'jxl' })` and `download({ format: 'jxl' })` give an `image/jxl` file with exact text and lossy photos. Import it from `@zumer/snapdom-plugins/jxl` (it is not in the package root) and install `jpegxl@^8.4.0`, its encoder. Page: https://snapdom.dev/plugins/jxl/
+- `jxl({ effort?, codec? })`: `toJxl()` returns an `<img>`; `toBlob({ format: 'jxl' })` and `download({ format: 'jxl' })` give an `image/jxl` file with exact text and lossy photos. Import it from `@zumer/snapdom-plugins/jxl` (it is not in the package root) and install `jpegxl` 8.4.0 or newer, its encoder. Page: https://snapdom.dev/plugins/jxl/
 - `pdf()`: `toPdf()` returns a PDF Blob with selectable text, pagination, links and optional form fields; `download` is opt-in. Page and reference: https://snapdom.dev/plugins/pdf/
 - `vector({ exclude? })`: `toVector()` returns a standalone SVG string with editable text and shapes; `toFigma()` returns `Promise<void>` after writing a Figma clipboard payload. Page and reference: https://snapdom.dev/plugins/vector/
-- `stream(element, { onFrame?, fps?, patches?, animations? })`: a live canvas of the element that repaints only the boxes that changed; returns `{ canvas, ready, stats, stop() }` and accepts every capture option. `streamExport()` adds `toStream()` to a capture result; `streamTexture(gl)` keeps a WebGL texture in step with the stream and `recordCanvas(canvas)` records it. Pixel-exact patches need SnapDOM 3.4.0 or newer. Page and reference: https://snapdom.dev/plugins/stream/
+- `stream(element, { onFrame?, onError?, fps?, patches?, animations? })`: a live canvas of the element that repaints only the boxes that changed; returns `{ canvas, ready, stats, refresh(), stop() }` and accepts every capture option. `streamExport()` adds `toStream()` to a capture result; `streamTexture(gl)` keeps a WebGL texture in step with the stream and `recordCanvas(canvas)` records it. Use `refresh()` after CSSOM changes. Exclusion policies can require a full frame. Page and reference: https://snapdom.dev/plugins/stream/
 - `htmlExport({ fullDocument? })`: `toHtml()` returns captured HTML with styles and assets. Page: https://snapdom.dev/plugins/html-export/
 - `contextExport({ format?, geometry? })`: `toContext()` returns an outline or JSON tree. Page: https://snapdom.dev/plugins/context-export/
 - `agentMap({ image?, fields?, semantic? })`: `toAgentMap()` returns `{ dimensions, map, image? }`; map entries use compact keys such as `i`, `n`, `r` and `b: [x, y, width, height]`. Page: https://snapdom.dev/plugins/agent-map/
-- `gifExport({ fps?, duration? })`: `toGif()` records new frames into a Blob. Page: https://snapdom.dev/plugins/gif-export/
-- `videoExport({ fps?, duration? })`: `toMp4()` records through MediaRecorder, with WebM fallback; inspect `blob.type`. Page: https://snapdom.dev/plugins/video-export/
+- `gifExport({ fps?, duration?, signal? })`: `toGif()` records new frames into a Blob. Pass an AbortSignal as `signal` to cancel. Page: https://snapdom.dev/plugins/gif-export/
+- `videoExport({ fps?, duration?, signal? })`: `toMp4()` records through MediaRecorder, with WebM fallback; inspect `blob.type`. Page: https://snapdom.dev/plugins/video-export/
 
 HTML export preserves source markup, including event-handler attributes; treat it as untrusted when serving it. Context and maps describe captured elements; they do not navigate, click or verify actions.
 

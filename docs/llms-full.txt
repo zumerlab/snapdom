@@ -36,7 +36,7 @@ For a browser ES module:
 </script>
 ```
 
-The package entry is ESM; there is no CommonJS build. The core has no runtime dependencies. Official plugins are separate packages: the toolbox `@zumer/snapdom-plugins` 5.x, and `@zumer/snapdom-pdf`, `@zumer/snapdom-vector` and `@zumer/snapdom-stream` 1.x. All need SnapDOM 3.4.0 or newer within 3.x; the package major versions do not match. The toolbox is published on npm:
+The package entry is ESM; there is no CommonJS build. The core has no runtime dependencies. Official plugins are separate packages: the toolbox `@zumer/snapdom-plugins` 6.x, and `@zumer/snapdom-pdf`, `@zumer/snapdom-vector` and `@zumer/snapdom-stream` 1.x. Within SnapDOM 3.x, the toolbox needs 3.9.0 or newer, PDF and Vector need 3.8.3, and Stream needs 3.4.0. The toolbox is published on npm:
 
 ```bash
 npm install @zumer/snapdom-plugins@latest
@@ -385,6 +385,8 @@ For global registration, use `snapdom.plugins(plugin, ...)`. Definitions may be 
 
 ### Official plugin exports
 
+Stream `refresh()` and `onError`, plus GIF and video cancellation via `signal`, require the development builds. With Stream 1.1.0, use `patches: false` for content with exclusions.
+
 | Factory | Output or effect | Selected options/defaults |
 | --- | --- | --- |
 | `filter()` | CSS filter on the clone | preset: grayscale, sepia, blur, invert, vintage, dramatic; or a CSS filter string |
@@ -393,7 +395,7 @@ For global registration, use `snapdom.plugins(plugin, ...)`. Definitions may be 
 | `timestampOverlay()` | Timestamp badge | format datetime, position bottom-right |
 | `redactInputs()` | Masks input/textarea values, excludes blocks and removes named attributes; `<select>` values are not masked, hide them with `blocks` | types, autocomplete, selector, all, mask, blocks, attributes |
 | `asciiExport()` | `toAscii(opts?)` → string; `width`, `charset` and `invert` can be overridden per call | width 80 characters, charset `' .:-=+*#%@'`, invert false |
-| `jxl()` | `toJxl()` → `<img>`; `toBlob({ format: 'jxl' })` and `download({ format: 'jxl' })` → `image/jxl` | effort 3 (1-9), quality 0.92 (1 is exact); import from `@zumer/snapdom-plugins/jxl`, needs `jpegxl@^8.4.0` |
+| `jxl()` | `toJxl()` → `<img>`; `toBlob({ format: 'jxl' })` and `download({ format: 'jxl' })` → `image/jxl` | effort 3 (1-9), quality 0.92 (1 is exact); import from `@zumer/snapdom-plugins/jxl`, needs `jpegxl` 8.4.0 or newer |
 | `pdf()` | `toPdf()` → Blob; optional download | selectable text, pagination, links and optional form fields |
 | `vector()` | `toVector()` → SVG string; `toFigma()` → clipboard | supported text and shapes reconstructed as vectors |
 | `htmlExport()` | `toHtml()` → string | fullDocument true, filename capture.html |
@@ -401,11 +403,11 @@ For global registration, use `snapdom.plugins(plugin, ...)`. Definitions may be 
 | `agentMap()` | `toAgentMap()` → object | image annotated, fields minimal, semantic false, maxImageWidth 1024 |
 | `gifExport()` | `toGif()` → Blob | fps 10, duration 2000 ms, frames overrides duration |
 | `videoExport()` | `toMp4()` → Blob | fps 10, duration 2000 ms, frames overrides duration |
-| `stream()`, `streamExport()` | `stream(element, options)` → `{ canvas, ready, stats, stop() }`, a live canvas that repaints only the boxes that changed; `streamExport()` adds `toStream()` to a capture result | onFrame(frame), fps (default: every animation frame), patches true, animations true; every capture option applies |
+| `stream()`, `streamExport()` | `stream(element, options)` → `{ canvas, ready, stats, refresh(), stop() }`, a live canvas that repaints only the boxes that changed; `streamExport()` adds `toStream()` to a capture result | onFrame(frame), fps (default: every animation frame), patches true, animations true; every capture option applies |
 
 PDF and Vector are MIT, each in its own repository (https://github.com/zumerlab/snapdom-pdf and https://github.com/zumerlab/snapdom-vector), published on npm as @zumer/snapdom-pdf and @zumer/snapdom-vector; both require SnapDOM 3.8.3 or newer. PDF returns a Blob; downloading is an explicit export option.
 
-Stream is its own package, `@zumer/snapdom-stream` (packages/stream); its patches are pixel-exact on SnapDOM 3.4.0 or newer. `streamTexture(gl)` uploads only the changed rectangles to a WebGL2 texture and `recordCanvas(canvas)` records a stream. See the Stream section below; the reference is its page: https://snapdom.dev/plugins/stream/.
+Stream is its own package, `@zumer/snapdom-stream` (packages/stream); its subpixel placement needs SnapDOM 3.4.0 or newer. `streamTexture(gl)` uploads only the changed rectangles to a WebGL2 texture and `recordCanvas(canvas)` records a stream. See the Stream section below; the reference is its page: https://snapdom.dev/plugins/stream/.
 
 Every official plugin has its own page under https://snapdom.dev/plugins/. PDF, Vector and Stream are each a package of their own, and their pages carry the full reference: https://snapdom.dev/plugins/pdf/, https://snapdom.dev/plugins/vector/ and https://snapdom.dev/plugins/stream/. The other twelve ship together as the toolbox. All are grouped on the index by job (https://snapdom.dev/plugins/#prepare, https://snapdom.dev/plugins/#export, https://snapdom.dev/plugins/#record and https://snapdom.dev/plugins/#context), with one page per plugin that lists its options and runs a live demo: https://snapdom.dev/plugins/redact-inputs/, https://snapdom.dev/plugins/timestamp-overlay/, https://snapdom.dev/plugins/replace-text/, https://snapdom.dev/plugins/filter/, https://snapdom.dev/plugins/color-tint/, https://snapdom.dev/plugins/html-export/, https://snapdom.dev/plugins/ascii-export/, https://snapdom.dev/plugins/jxl/, https://snapdom.dev/plugins/gif-export/, https://snapdom.dev/plugins/video-export/, https://snapdom.dev/plugins/context-export/ and https://snapdom.dev/plugins/agent-map/. The community plugins table is at https://snapdom.dev/plugins/#community-plugins; the guide for writing a plugin is https://snapdom.dev/docs/plugins/.
 
@@ -507,7 +509,7 @@ const video = await capture.toMp4();
 console.log(video.type); // Actual MP4 or WebM container
 ```
 
-Recording starts at export time and captures the live element repeatedly, including its first frame. Capture policies such as exclusions continue to apply. An explicit `frames` count overrides `duration`; scale inherits the original capture unless supplied. The video plugin needs `MediaRecorder` and canvas `captureStream()`, and falls back to WebM when MP4 is unavailable. Check `blob.type` when naming or serving the result. Either recording export accepts `download: true` or a filename string.
+Recording starts at export time and captures the live element repeatedly, including its first frame. Capture policies such as exclusions continue to apply. An explicit `frames` count overrides `duration`; scale inherits the original capture unless supplied. The video plugin needs `MediaRecorder` and canvas `captureStream()`, and falls back to WebM when MP4 is unavailable. Check `blob.type` when naming or serving the result. Either recording export accepts `download: true` or a filename string. In the development build, pass `signal: controller.signal` from an AbortController to cancel either recording.
 
 ### Plugin lifecycle
 
@@ -826,10 +828,10 @@ await live.ready;
 live.stop();
 ```
 
-The first frame is a full capture. After that, every change (mutations, typing, focus, hover, running animations) is traced to the nearest box that can be repainted on its own, and only that subtree is captured and drawn into its rect. A frame that cannot be patched exactly is a full frame, and `frame.reason` says why. A keyframe in idle time heals anything the change tracking could not see, at most every 2 s and never more than 2% of the main thread. Every patched frame is meant to match a full capture of the same DOM state pixel for pixel.
+The first frame is a full capture. After that, every change (mutations, typing, focus, hover, running animations) is traced to the nearest box that can be repainted on its own, and only that subtree is captured and drawn into its rect. A frame that cannot be patched exactly is a full frame, and `frame.reason` says why. An idle keyframe refreshes cached styles after at least two seconds. Expensive frames extend this interval.
 
-Every capture option applies (`scale`, `dpr`, `embedFonts`, `exclude` and the rest), plus `onFrame(frame)`, called after each repaint with `{ full, reason, rects, ms, busyMs, canvas }` (`ms` is wall time; `busyMs` is the part the stream held the main thread), `fps` (an upper bound on repaints per second; the default is every animation frame), `patches` (`false` repaints full frames only) and `animations` (`false` stops following running animations and transitions). `stream()` returns `{ canvas, ready, stats, stop() }`.
+Capture options include `scale`, `dpr`, `embedFonts`, `exclude`, plus `onFrame(frame)`, called after each repaint with `{ full, reason, rects, ms, busyMs, canvas }` (`ms` is wall time; `busyMs` is the part the stream held the main thread), `fps` (an upper bound on repaints per second; the default is every animation frame), `patches` (`false` repaints full frames only) and `animations` (`false` stops following running animations and transitions). `stream()` returns `{ canvas, ready, stats, refresh(), stop() }`.
 
 `streamTexture(gl)` keeps a WebGL texture in step with the stream and, on WebGL2, uploads only the changed rects. `recordCanvas(canvas, { fps, duration })` returns a recorder whose `done` resolves to an MP4 or WebM Blob, whichever the browser records. `streamExport()` adds `toStream()` to a capture result, next to `toMp4()` and `toGif()`. The subpath also ships overlay templates (`overlayStage`, `scoreboard`, `lowerThird`, `ticker`, `liveBadge`) as plain DOM with a small controller each.
 
-Limits: a change with no box that can be repainted standalone repaints a window of the enclosing box that kept its rect; it is a full frame only when nothing kept its rect (the root resized), a node was removed, a blur, drop-shadow or `url()` filter above the change spreads it, a `backdrop-filter` box overlaps it, a positioned box overlaps a host that cannot be a window, or the patches would cover more than half of the canvas. Programmatic CSSOM edits (`insertRule`, `rule.style`) produce no signal; the keyframe heals them. Pixel-exact patches at fractional positions need SnapDOM 3.4.0 or newer; on an older core the stream still runs.
+Call `refresh()` after CSSOM edits. Startup failures reject `ready`. Later failures stop the stream and call `onError`. The `exclude` and `filter` options, clipping, a background fill, outer shadows and nonuniform resizing require full frames. Other triggers include root resizing, overlapping filters and large dirty regions.

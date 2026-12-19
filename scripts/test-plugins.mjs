@@ -13,7 +13,7 @@
  * A clone that is missing or not installed fails with the command that fixes it, it never
  * skips: a suite that did not run says nothing.
  *
- *   npm run test:plugins            compiles, then both suites
+ *   npm run test:plugins            compiles, tests the local plugins, then both external suites
  *   node scripts/test-plugins.mjs pdf   one of them, on the dist/ already built
  *
  * @module

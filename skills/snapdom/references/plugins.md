@@ -1,6 +1,6 @@
 # SnapDOM plugins
 
-The core exports images, canvases and blobs. Everything else is a plugin from one of four npm packages, each MIT and each needing `@zumer/snapdom` 3.4.0 or newer within 3.x. Their version numbers do not follow the core's.
+The core exports images, canvases and blobs. Everything else is a plugin from one of four npm packages, each MIT. Within SnapDOM 3.x, the toolbox needs 3.9.0 or newer, PDF and Vector need 3.8.3, and Stream needs 3.4.0. Their version numbers do not follow the core's.
 
 ## Contents
 
@@ -92,6 +92,8 @@ copyButton.addEventListener('click', () => result.toFigma());
 
 ## Stream: `@zumer/snapdom-stream`
 
+Stream `refresh()` and `onError`, plus GIF and video cancellation via `signal`, require the development builds. With Stream 1.1.0, use `patches: false` for content with exclusions.
+
 ```sh
 npm install @zumer/snapdom @zumer/snapdom-stream
 ```
@@ -110,7 +112,7 @@ await live.ready;
 live.stop();
 ```
 
-`stream()` is a function, not a capture plugin: it returns `{ canvas, ready, stats, stop() }` and keeps the canvas in step with the element, repainting only the boxes that changed. It takes every capture option plus `onFrame`, `fps`, `patches` (`true`) and `animations` (`true`). The package also exports `streamTexture(gl)` (a WebGL texture that follows the stream), `recordCanvas(canvas, { fps, duration })` (records to MP4 or WebM), `streamExport()` (a plugin that adds `result.toStream()`), and overlay templates (`overlayStage`, `scoreboard`, `lowerThird`, `ticker`, `liveBadge`). Reference: https://snapdom.dev/plugins/stream/
+`stream()` is a function, not a capture plugin: it returns `{ canvas, ready, stats, refresh(), stop() }` and keeps the canvas in step with the element, repainting only the boxes that changed. It takes every capture option plus `onFrame`, `fps`, `patches` (`true`) and `animations` (`true`). Call `refresh()` to request a fresh full frame after a CSSOM edit. Startup errors reject `ready`. Later failures stop the stream and call `onError`. The package also exports `streamTexture(gl)` (a WebGL texture that follows the stream), `recordCanvas(canvas, { fps, duration })` (records to MP4 or WebM), `streamExport()` (a plugin that adds `result.toStream()`), and overlay templates (`overlayStage`, `scoreboard`, `lowerThird`, `ticker`, `liveBadge`). Reference: https://snapdom.dev/plugins/stream/
 
 ## Toolbox: `@zumer/snapdom-plugins`
 
@@ -122,8 +124,8 @@ Twelve plugins. Import each from its subpath, or all but `jxl` from the package 
 
 | Factory | Import from | What it does |
 | --- | --- | --- |
-| `gifExport({ fps, duration, frames, maxColors, background, scale, repeat, filename })` | `@zumer/snapdom-plugins/gif-export` | `toGif()`: records the live element into an `image/gif` `Blob`. Defaults `fps: 10`, `duration: 2000` ms |
-| `videoExport({ fps, duration, frames, background, scale, bitrate, filename })` | `/video-export` | `toMp4()`: records through `MediaRecorder`; MP4 where supported, else WebM. Read `blob.type` |
+| `gifExport({ fps, duration, signal, frames, maxColors, background, scale, repeat, filename })` | `@zumer/snapdom-plugins/gif-export` | `toGif()`: records the live element into an `image/gif` `Blob`. Defaults `fps: 10`, `duration: 2000` ms |
+| `videoExport({ fps, duration, signal, frames, background, scale, bitrate, filename })` | `/video-export` | `toMp4()`: records through `MediaRecorder`; MP4 where supported, else WebM. Read `blob.type` |
 | `htmlExport({ fullDocument, filename, title, lang })` | `/html-export` | `toHtml()`: the captured clone as an HTML string with its styles and fonts. Not sanitized |
 | `contextExport({ format, maxTextLength, maxNodes, geometry })` | `/context-export` | `toContext()`: a text outline, or with `format: 'json'` a tree `{ root, truncated, nodes }`, of structure, roles, text and state |
 | `agentMap({ image, fields, semantic, maxImageWidth, ... })` | `/agent-map` | `toAgentMap()`: `{ image, map, dimensions }`, an image with numbered badges and a JSON map of interactive elements with name, role and bounds |
@@ -143,7 +145,7 @@ const blob = await result.toGif();
 await result.toGif({ download: 'animation.gif' });
 ```
 
-GIF and video are the exception to "a result is frozen": recording starts when `toGif()` or `toMp4()` is called and takes new frames of the live element for the whole duration. `toMp4()` needs `MediaRecorder` and `canvas.captureStream()`.
+Both recording exporters accept an `AbortSignal` via `signal` for cancellation. GIF and video are the exception to "a result is frozen": recording starts when `toGif()` or `toMp4()` is called and takes new frames of the live element for the whole duration. `toMp4()` needs `MediaRecorder` and `canvas.captureStream()`.
 
 The plugin named `filter` (a CSS effect) and the capture option `filter` (a keep predicate) are different things.
 

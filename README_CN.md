@@ -116,7 +116,7 @@ await result.download({ format: 'jpg', filename: 'card' });
 npm i @zumer/snapdom@latest @zumer/snapdom-plugins@latest
 ```
 
-工具箱要求 SnapDOM 3.9.0 或更高的 3.x 版本，Stream 要求 3.4.0，PDF 和 Vector 要求 3.8.3。`@zumer/snapdom-plugins` 5.x 是包含十一个小插件的工具箱；PDF、Vector 和 Stream 是独立的包：`@zumer/snapdom-pdf`、`@zumer/snapdom-vector` 和 `@zumer/snapdom-stream`。全部采用 MIT 许可证。工具箱和 Stream 的源码位于 `packages/`；PDF 和 Vector 有各自的仓库：[snapdom-pdf](https://github.com/zumerlab/snapdom-pdf) 和 [snapdom-vector](https://github.com/zumerlab/snapdom-vector)，问题反馈也在各自的仓库。
+工具箱要求 SnapDOM 3.9.0 或更高的 3.x 版本，Stream 要求 3.4.0，PDF 和 Vector 要求 3.8.3。`@zumer/snapdom-plugins` 6.x 是包含十二个小插件的工具箱；PDF、Vector 和 Stream 是独立的包：`@zumer/snapdom-pdf`、`@zumer/snapdom-vector` 和 `@zumer/snapdom-stream`。全部采用 MIT 许可证。工具箱和 Stream 的源码位于 `packages/`；PDF 和 Vector 有各自的仓库：[snapdom-pdf](https://github.com/zumerlab/snapdom-pdf) 和 [snapdom-vector](https://github.com/zumerlab/snapdom-vector)，问题反馈也在各自的仓库。
 
 也可以在浏览器中加载：
 
@@ -422,9 +422,11 @@ npx skills add zumerlab/snapdom
 npm install
 npx playwright install
 npm test            # Chromium；test:firefox、test:webkit，或用 test:full 运行三个浏览器
+npm run test:plugins:local  # Stream、工具箱及集成测试。设置 BROWSER=all 可运行三个浏览器。
+npm run test:plugins        # 还会使用当前构建运行 ../snapdom-pdf 和 ../snapdom-vector 的测试。
 ```
 
-每个测试脚本都会先运行 `npm run check`（lint、类型、发布检查、bundle），再运行浏览器测试，包括可视化 demo。可视化基线位于未提交的 `__snapshots__/` 中：新克隆的仓库需先运行一次 `node scripts/vitest.mjs run --browser.headless` 录制基线，之后再依赖 `npm test`。`npm run site` 使用本地构建产物提供文档站点。`npm test` 不会修改文件；如需自动修复 lint，请运行 `npm run lint:fix`。实现说明见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+主测试脚本（`npm test`、`test:firefox`、`test:webkit` 和 `test:full`）会先运行 `npm run check`（lint、类型、发布检查、bundle），再运行浏览器测试，包括可视化 demo。可视化基线位于未提交的 `__snapshots__/` 中：新克隆的仓库需先运行一次 `node scripts/vitest.mjs run --browser.headless` 录制基线，之后再依赖 `npm test`。`npm run site` 使用本地构建产物提供文档站点。`npm test` 不会修改文件；如需自动修复 lint，请运行 `npm run lint:fix`。实现说明见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ## 贡献者
 
