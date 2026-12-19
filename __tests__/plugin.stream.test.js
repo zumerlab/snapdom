@@ -403,6 +403,8 @@ describe('stream plugin', () => {
     document.head.append(style)
     roots.push(style)
     const root = grid()
+    // Warm up the runner's first pointer command before starting the keyframe clock.
+    await userEvent.hover(root.children[0])
     root.children[5].classList.add('hot')
     const s = open(root, { pointer: true })
     await s.ready

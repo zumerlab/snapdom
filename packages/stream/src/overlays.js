@@ -82,7 +82,10 @@ export function scoreboard({ home = 'HOME', away = 'AWAY', homeColor = '#22c55e'
   root.append(team(home, homeColor, true), pts[0], pts[1], team(away, awayColor, false), clockEl)
   const points = [0, 0]
   let started = 0, offset = 0, timer = 0
-  const show = (s) => { clockEl.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}` }
+  const show = (s) => {
+    const tenths = Math.round(s * 10)
+    clockEl.textContent = `${String(Math.floor(tenths / 600)).padStart(2, '0')}:${(tenths % 600 / 10).toFixed(1).padStart(4, '0')}`
+  }
   return {
     el: root,
     score(h, a) { points[0] = h; points[1] = a; pts[0].textContent = h; pts[1].textContent = a },
@@ -98,6 +101,7 @@ export function scoreboard({ home = 'HOME', away = 'AWAY', homeColor = '#22c55e'
         clearInterval(timer)
         timer = 0
         offset += (performance.now() - started) / 1000
+        show(offset)
       },
       reset(seconds = 0) { offset = seconds; started = performance.now(); show(seconds) },
       set(text) { clockEl.textContent = text },

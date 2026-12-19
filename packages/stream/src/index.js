@@ -6,7 +6,7 @@
  * @module plugins/stream
  */
 import { stream } from './stream.js'
-import { captureInputs, exportOption } from './capture-inputs.js'
+import { captureInputs } from './capture-inputs.js'
 
 export { stream } from './stream.js'
 export { streamTexture } from './webgl.js'
@@ -27,13 +27,7 @@ export function streamExport(defaults = {}) {
       return {
         stream: (ctx, opts = {}) => {
           if (!ctx.element) throw new Error('[SnapDOM] stream: there is no element to stream.')
-          const requested = ctx.export?.requestedOptions || opts
-          return stream(ctx.element, {
-            ...captureInputs(ctx, opts),
-            scale: exportOption(ctx, opts, 'scale', ctx.scale ?? 1),
-            ...defaults,
-            ...requested,
-          })
+          return stream(ctx.element, captureInputs(ctx, opts, defaults))
         },
       }
     },

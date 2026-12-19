@@ -38,6 +38,8 @@ await live.ready;
 live.stop();
 ```
 
+> The fixes, `refresh()` and `onError` below are in the development build. For Stream 1.1.0 with exclusions, use `patches: false`.
+
 ## How it works
 
 The first frame is a full capture. After that, every change (mutations, typing, focus, hover,
@@ -47,13 +49,14 @@ translucent card, a row under a badge) repaints a window of the element instead:
 capture of that box, with everything that paints there. The pointer repaints only what a
 `:hover` rule restyles. A frame that cannot be patched exactly is a full frame, and
 `frame.reason` says why (`'root resized'`, `'no host for <div.x>'`, ...).
-A keyframe in idle time heals anything the change tracking could not see, at most every 2 s
-and never more than 2% of the main thread.
+An idle keyframe requests a fresh capture even when the DOM has no observable changes.
+It waits at least two seconds or 50 times the last full frame's cost, whichever is longer.
+The frame rate cap and browser scheduling can delay it further.
 
-Every patched frame is meant to match a full capture of the same DOM state pixel for pixel.
-The test suite checks exactly that on Chromium, Firefox and WebKit.
+The tests compare patches against full captures on Chromium, Firefox and WebKit,
+allowing for differences in text and edge antialiasing.
 
-Measured on a 1000px grid with one card changing per frame, median per frame:
+Measured in October 2026 on a 1000px grid with one card changing per frame, median per frame:
 
 | cards | Chromium full / patch | Firefox | WebKit |
 |---|---|---|---|
@@ -62,17 +65,45 @@ Measured on a 1000px grid with one card changing per frame, median per frame:
 
 ## Options
 
-All [capture options](https://snapdom.dev/) apply (`scale`, `dpr`, `embedFonts`, `exclude`,
-...), plus:
+Stream accepts [capture options](https://snapdom.dev/) and the following settings.
+Pass a dedicated 2D `canvas` to reuse it. Keep that canvas outside the source element.
+`width` and `height` take precedence over `scale`. A single dimension preserves the
+aspect ratio, and `dpr` multiplies the output dimensions. Sizes and rates must be positive and finite.
 
 | option | default | |
 |---|---|---|
 | `onFrame(frame)` | | called after each repaint: `{ full, reason, rects, ms, busyMs, canvas }`. `ms` is wall time; `busyMs` is the part the stream held the main thread, the one to budget on |
+| `onError(error)` | log to console | called once after a running stream fails and stops. Startup errors reject `ready` |
 | `fps` | every animation frame | upper bound on repaints per second |
 | `patches` | `true` | `false` repaints full frames only, for comparison |
 | `animations` | `true` | `false` stops following running animations and transitions: an animated box keeps the pixels it was last drawn with until a patch over it, a full frame or the keyframe. For a still of the page, where a spinner's angle does not matter but its full frames would |
 
-`stream()` returns `{ canvas, ready, stats, stop() }`.
+### Lifecycle
+
+- Await `live.ready` before reading pixels. The first frame includes timing just like subsequent frames.
+- `live.stats` tracks `full` and `patch` counts, idle ticks (`skipped`) and the most recent frame's wall time (`lastMs`).
+- Call `live.refresh()` after changing a stylesheet through CSSOM or updating a source with no DOM signal. It requests a fresh full frame at the next eligible tick. Calls before that tick coalesce. Look for `frame.reason === 'refresh'`.
+- `live.stop()` detaches listeners and suppresses pending frames. Calling it twice is safe. If you stop during startup, a successful `ready` may resolve without a frame. The last painted canvas remains usable.
+
+```js
+const live = stream(panel, {
+  width: 960, dpr: 1,
+  onError: error => console.error('Preview stopped', error),
+})
+await live.ready
+preview.replaceChildren(live.canvas)
+rule.style.setProperty('color', 'navy')
+live.refresh()
+// When the preview closes, call live.stop().
+```
+
+### Exclusions
+
+Stream captures the whole root for `exclude`, `filter` or `excludeMode: 'remove'`.
+A selector may depend on an ancestor or sibling, and removing a box can reflow the page.
+With `data-capture="exclude"` in the default hide mode, changes inside the hidden block
+use a full frame. Other boxes can still patch. [Try the scoreboard](https://snapdom.dev/plugins/stream/#stream-demo)
+to see a note stay off the output while the score updates.
 
 ## WebGL
 
@@ -97,6 +128,11 @@ import { recordCanvas } from '@zumer/snapdom-stream';
 const rec = recordCanvas(output, { fps: 30, duration: 10000 });
 const blob = await rec.done; // MP4 or WebM, whichever the browser records
 ```
+
+Omit `duration` for manual recording. When provided, `duration` (ms), `fps` and `bitrate` must be positive finite numbers.
+Call `rec.stop()` to finish early. It returns the same promise as `rec.done`.
+The recorder releases its own tracks on completion or failure. Check `blob.type`
+before choosing an extension. The live stream has its own lifetime.
 
 ## WebRTC
 
@@ -151,16 +187,24 @@ const live = await result.toStream({ onFrame });
 ## Limits
 
 - A change with no box that can be repainted standalone repaints a window of the enclosing box
-  that kept its rect. It is a full frame only when nothing kept its rect (the root resized), a
+  that kept its rect. Full frames are needed when the root resized, a
   node was removed, a blur, drop-shadow or `url()` filter above the change spreads it, a
   `backdrop-filter` box overlaps it, a positioned box overlaps a host that cannot be a window,
   or the patches would cover more than half of the canvas.
-- Programmatic CSSOM edits (`insertRule`, `rule.style`) produce no signal; the keyframe heals
-  them.
+- Explicit `clip`, outer shadows, a background fill and nonuniform resizing use full frames.
+  Proportional sizing can still patch when both axes have the same pixel scale.
+- For plugins that paint the whole scene, such as a timestamp overlay, use `patches: false`
+  so each frame applies the plugin to the same root.
 - Text ink that spills past a box edge onto a pixel shared with a neighbour waits for the
   keyframe.
 - Needs SnapDOM 3.4.0 or newer, which has the `__subpixel` layout option. On an older core the
   stream still runs, but patches at fractional positions are not pixel-exact.
+
+## Local verification
+
+From the repository root, `BROWSER=all npm run test:plugins:local` covers Stream and
+the toolbox. Run `npm run site` and open `/plugins/stream/#stream-demo` for the scoreboard.
+The standalone demos below run from a server rooted at the checkout after `npm run compile`.
 
 Demos: `demos/stream-templates.html`, `demos/stream-overlay.html`, `demos/stream-webrtc.html`, `demos/stream-webgl.html`,
 `demos/stream-lab.html`, `demos/stream-glass.html`, `demos/stream-fx.html`, `demos/stream-virtual.html`.

@@ -18,24 +18,34 @@ export function recordCanvas(canvas, options = {}) {
   if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
     throw new Error('[SnapDOM] stream: recording needs MediaRecorder and canvas.captureStream')
   }
-  const type = TYPES.find((t) => MediaRecorder.isTypeSupported(t)) || ''
-  const recorder = new MediaRecorder(canvas.captureStream(options.fps ?? 30), {
-    mimeType: type, videoBitsPerSecond: options.bitrate,
-  })
-  const chunks = []
-  recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
-  const done = new Promise((resolve, reject) => {
-    recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || type }))
-    recorder.onerror = (e) => reject(e.error || e)
-  })
-  recorder.start(1000)
-  if (options.duration) setTimeout(() => recorder.state !== 'inactive' && recorder.stop(), options.duration)
-  return {
-    done,
-    type: recorder.mimeType || type,
-    stop() {
+  const { fps = 30, duration, bitrate } = options
+  for (const [name, value] of Object.entries({ fps, duration, bitrate })) {
+    if (value !== undefined && (!Number.isFinite(value) || value <= 0)) throw new RangeError(`[SnapDOM] recordCanvas: ${name} must be positive and finite`)
+  }
+  const type = TYPES.find(t => MediaRecorder.isTypeSupported?.(t)) || ''
+  const input = canvas.captureStream(fps)
+  let timer, recorder
+  const release = () => {
+    clearTimeout(timer)
+    for (const track of input.getTracks()) track.stop()
+  }
+  try {
+    recorder = new MediaRecorder(input, { mimeType: type, videoBitsPerSecond: bitrate })
+    const chunks = []
+    recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
+    const done = new Promise((resolve, reject) => {
+      recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type || type }))
+      recorder.onerror = e => reject(e.error || e)
+    }).finally(release)
+    recorder.start(1000)
+    const stop = () => {
       if (recorder.state !== 'inactive') recorder.stop()
       return done
-    },
+    }
+    if (duration) timer = setTimeout(stop, duration)
+    return { done, type: recorder.mimeType || type, stop }
+  } catch (error) {
+    release()
+    throw error
   }
 }

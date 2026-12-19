@@ -5,9 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stream Lab</title>
 <style>
+  @font-face { font-family: Roboto; src: url(../docs/assets/fonts/roboto.woff2) format('woff2'); font-weight: 100 900; }
+  @font-face { font-family: 'Roboto Mono'; src: url(../docs/assets/fonts/roboto-mono.woff2) format('woff2'); }
   :root { --bg: #090b10; --line: #222937; --text: #e6ebf3; --muted: #8893a6; --patch: #e879f9; --full: #f87171; --ok: #4ade80; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 Arial, Helvetica, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 Roboto, sans-serif; }
   header { display: flex; align-items: center; gap: 18px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header h1 { font-size: 16px; margin: 0; }
   .ctl { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; color: var(--muted); }
@@ -21,7 +23,7 @@
   #view, #marks { display: block; }
   #marks { position: absolute; left: 0; top: 0; pointer-events: none; }
   .stats { position: sticky; top: 0; z-index: 2; background: #0d1017ee; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: grid; grid-template-columns: 1fr 220px; gap: 12px; }
-  .stats pre { margin: 0; font: 12px/1.6 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+  .stats pre { margin: 0; font: 12px/1.6 'Roboto Mono', monospace; white-space: pre-wrap; }
   .stats b { font-weight: 400; color: var(--patch); }
   .stats .full b { color: var(--full); }
   #chart { width: 220px; height: 70px; background: #0a0c11; border-radius: 4px; }
@@ -30,10 +32,10 @@
   #verdict.bad { color: var(--full); }
 
   /* The streamed element. */
-  #board { width: 620px; background: #0e131c; padding: 10px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; font: 12px/16px Arial, Helvetica, sans-serif; color: #cfd8e6; }
+  #board { width: 620px; background: #0e131c; padding: 10px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; font: 12px/16px Roboto, sans-serif; color: #cfd8e6; }
   .card { background: #17202e; border-radius: 6px; padding: 6px 8px; height: 52px; }
   .card b { display: block; color: #7dd3fc; font-weight: 700; }
-  .card .v { font: 700 16px/20px ui-monospace, Menlo, monospace; color: #fff; }
+  .card .v { font: 700 16px/20px 'Roboto Mono', monospace; color: #fff; }
   .card.up .v { color: #4ade80; }
   .card.down .v { color: #f87171; }
 </style>
@@ -46,7 +48,9 @@
     <label>Changes per frame <input type="range" id="rate" min="0" max="40" value="3"> <span id="rateV">3</span></label>
     <label><input type="checkbox" id="patches" checked> Patches</label>
     <label><input type="checkbox" id="marksOn" checked> Show dirty rects</label>
-    <button id="verify">Verify against a full capture</button>
+    <button id="pause">Pause updates</button>
+    <button id="refresh">Refresh frame</button>
+    <button id="verify" disabled>Verify against a full capture</button>
   </div>
 </header>
 <main>
@@ -57,7 +61,7 @@
   <section class="pane">
     <div class="stats">
       <pre id="hud">starting</pre>
-      <div><canvas id="chart" width="440" height="140"></canvas><div id="verdict">not verified yet</div></div>
+      <div><canvas id="chart" width="440" height="140"></canvas><div id="verdict" role="status">not verified yet</div></div>
     </div>
     <p class="label">Streamed canvas <span style="color:var(--patch)">patch</span> / <span style="color:var(--full)">full frame</span></p>
     <div class="view"><canvas id="view"></canvas><canvas id="marks"></canvas></div>
@@ -82,8 +86,9 @@ function build(n) {
 }
 
 // Churn: N random cards change value and trend every animation frame.
+let paused = false
 function churn() {
-  const n = +$('#rate').value
+  const n = paused || $('#verify').disabled ? 0 : +$('#rate').value
   const cards = board.children
   for (let i = 0; i < n; i++) {
     const c = cards[Math.floor(Math.random() * cards.length)]
@@ -102,10 +107,20 @@ const stats = { patch: 0, full: 0, ms: [], history: [], reasons: {}, delivered: 
 
 function start() {
   live?.stop()
+  $('#verify').disabled = true
+  $('#verdict').textContent = 'not verified yet'
+  $('#verdict').className = ''
   Object.assign(stats, { patch: 0, full: 0, ms: [], history: [], reasons: {}, delivered: [], rects: [] })
   flashes = []
+  const fail = error => {
+    if (live !== current) return
+    $('#verify').disabled = true
+    $('#verdict').textContent = error.message
+    $('#verdict').className = 'bad'
+  }
   live = stream(board, {
-    dpr: 1, embedFonts: false, patches: $('#patches').checked,
+    onError: fail,
+    dpr: 1, patches: $('#patches').checked,
     onFrame(f) {
       const c = f.canvas
       if (view.width !== c.width || view.height !== c.height) {
@@ -114,7 +129,7 @@ function start() {
       // Copy only what changed: the consumer side of a patch stream.
       for (const r of f.rects) vctx.drawImage(c, r.x, r.y, r.width, r.height, r.x, r.y, r.width, r.height)
       const now = performance.now()
-      for (const r of f.rects) flashes.push({ ...r, full: f.full, t: now })
+      if ($('#marksOn').checked) for (const r of f.rects) flashes.push({ ...r, full: f.full, t: now })
       f.full ? stats.full++ : stats.patch++
       if (f.reason) stats.reasons[f.reason] = (stats.reasons[f.reason] || 0) + 1
       stats.ms.push(f.ms); if (stats.ms.length > 120) stats.ms.shift()
@@ -123,6 +138,10 @@ function start() {
       if (!f.full) { stats.rects.push(f.rects.length); if (stats.rects.length > 120) stats.rects.shift() }
     },
   })
+  const current = live
+  current.ready.then(() => {
+    if (live === current) $('#verify').disabled = false
+  }, fail)
 }
 
 // Clear only what the last pass drew: at 3000 cards this canvas is 620x29000 px, and
@@ -156,7 +175,7 @@ function drawChart() {
     cctx.fillStyle = h.full ? '#f87171' : '#e879f9'
     cctx.fillRect(i * 4, chart.height - bh, 3, bh)
   })
-  cctx.fillStyle = '#8893a6'; cctx.font = '20px Arial'; cctx.fillText(`${max.toFixed(0)} ms`, 6, 22); cctx.fillText('60 fps', chart.width - 70, chart.height - 16.7 / max * chart.height - 6)
+  cctx.fillStyle = '#8893a6'; cctx.font = '20px Roboto'; cctx.fillText(`${max.toFixed(0)} ms`, 6, 22); cctx.fillText('60 fps', chart.width - 70, chart.height - 16.7 / max * chart.height - 6)
 }
 
 setInterval(() => {
@@ -175,29 +194,43 @@ setInterval(() => {
 
 // Fidelity, live: pause the churn for one frame, let the stream settle, compare with a full capture.
 $('#verify').addEventListener('click', async () => {
-  const rate = $('#rate').value
-  $('#rate').value = 0
-  $('#verdict').className = ''; $('#verdict').textContent = 'verifying...'
-  await new Promise((r) => setTimeout(r, 300))
-  const res = await snapdom(board, { dpr: 1, embedFonts: false, outerShadows: false })
-  const img = new Image(); img.src = res.url; await img.decode()
-  const ref = document.createElement('canvas'); ref.width = view.width; ref.height = view.height
-  ref.getContext('2d').drawImage(img, 0, 0, ref.width, ref.height)
-  const a = live.canvas.getContext('2d').getImageData(0, 0, ref.width, ref.height).data
-  const b = ref.getContext('2d').getImageData(0, 0, ref.width, ref.height).data
-  let bad = 0
-  for (let i = 0; i < a.length; i += 4) {
-    if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 32) bad++
+  $('#verify').disabled = true
+  const current = live
+  try {
+    $('#verdict').className = ''; $('#verdict').textContent = 'verifying...'
+    await new Promise((r) => setTimeout(r, 300))
+    if (current !== live) return
+    const res = await snapdom(board, { invalidate: true, dpr: 1, outerShadows: false })
+    const img = new Image(); img.src = res.url; await img.decode()
+    const ref = document.createElement('canvas'); ref.width = view.width; ref.height = view.height
+    ref.getContext('2d').drawImage(img, 0, 0, ref.width, ref.height)
+    if (current !== live) return
+    // Exact RGBA comparison, including transparent pixels and one-level differences.
+    const a = new Uint32Array(current.canvas.getContext('2d').getImageData(0, 0, ref.width, ref.height).data.buffer)
+    const b = new Uint32Array(ref.getContext('2d').getImageData(0, 0, ref.width, ref.height).data.buffer)
+    let bad = 0
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) bad++
+    $('#verdict').className = bad ? 'bad' : 'ok'
+    $('#verdict').textContent = `${bad} of ${a.length.toLocaleString()} pixels differ`
+  } catch (error) {
+    if (live === current) $('#verdict').textContent = error.message
+  } finally {
+    if (live === current) $('#verify').disabled = false
   }
-  $('#verdict').className = bad ? 'bad' : 'ok'
-  $('#verdict').textContent = `${bad} of ${(a.length / 4).toLocaleString()} pixels differ`
-  $('#rate').value = rate
 })
 
+$('#pause').onclick = () => {
+  paused = !paused
+  $('#pause').textContent = paused ? 'Resume updates' : 'Pause updates'
+}
+$('#refresh').onclick = () => live?.refresh()
+addEventListener('pagehide', () => live?.stop())
+addEventListener('pageshow', e => { if (e.persisted) start() })
 $('#rate').addEventListener('input', (e) => { $('#rateV').textContent = e.target.value })
 $('#count').addEventListener('change', (e) => { build(+e.target.value); start() })
 $('#patches').addEventListener('change', start)
 build(1000)
+await document.fonts.ready
 start()
 requestAnimationFrame(churn)
 requestAnimationFrame(drawMarks)

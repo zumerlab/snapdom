@@ -1,5 +1,5 @@
 /**
- * `snapdom.stream(el)`: a live element as a canvas that repaints only what changed.
+ * `stream(el)`: a live element as a canvas that repaints only what changed.
  *
  * A browser compositor does not repaint the page when one button changes; it repaints that
  * layer. This does the same over captures. The first frame is a full capture. After that,
@@ -147,15 +147,12 @@ function netTargets(records, out, restyled) {
     } else if (rec.type === 'characterData') {
       if (!chars.has(rec.target)) chars.set(rec.target, rec.oldValue)
     } else {
-      let added = 0
-      for (const n of rec.addedNodes) added += n.nodeType === 3 ? n.data.length : 1e6
-      for (const n of rec.removedNodes) added -= n.nodeType === 3 ? n.data.length : 1e6
-      if (added || rec.addedNodes.length !== rec.removedNodes.length) out.add(rec.target)
-      else {
-        const before = [...rec.removedNodes].map(n => n.data).join('')
-        const after = [...rec.addedNodes].map(n => n.data).join('')
-        if (before !== after) out.add(rec.target)
-      }
+      // Only identical text replacements cancel. Elements have no .data, so comparing
+      // their strings silently discarded replaceWith() and equal-length list updates.
+      const { addedNodes, removedNodes } = rec
+      if (addedNodes.length !== 1 || removedNodes.length !== 1 ||
+        addedNodes[0].nodeType !== 3 || removedNodes[0].nodeType !== 3 ||
+        addedNodes[0].data !== removedNodes[0].data) out.add(rec.target)
     }
   }
   for (const [el, byName] of attrs) {
@@ -207,6 +204,7 @@ async function decode(url) {
  *   the turns between windows or the decodes (a full frame's capture counts whole, its sliced
  *   pauses included). Zumly's board, 17 windows a second at 4x CPU: 584 to 778 ms of wall
  *   time, which turned its stream off on a budget of blocked time.
+ * @param {(error: unknown) => void} [options.onError] - called after a running stream fails and stops.
  * @param {number} [options.fps] - cap on frames per second; default every animation frame.
  * @param {boolean} [options.patches=true] - false repaints full frames only (the baseline).
  * @param {boolean} [options.animations=true] - false stops following running animations and
@@ -214,14 +212,25 @@ async function decode(url) {
  *   keyframe repaints it. A transparent spinner has no host and turns its own box, so by default
  *   nearly every tick is a full frame (Zumly views at dpr 2, fps 5: 109 ms a frame, against
  *   9-13 ms patches without it).
- * @returns {{canvas: HTMLCanvasElement, stop: () => void, ready: Promise<void>, stats: object}}
+ * @returns {{canvas: HTMLCanvasElement, stop: () => void, refresh: () => void, ready: Promise<void>, stats: object}}
  */
 export function stream(element, options = {}) {
-  const { onFrame, fps, patches = true, animations = true, ...rest } = options
-  const opts = { ...rest, outerShadows: false, dpr: rest.dpr ?? (globalThis.devicePixelRatio || 1) }
-  const k = (opts.scale ?? 1) * opts.dpr
-  const canvas = document.createElement('canvas')
+  const { onFrame, onError, fps, patches = true, animations = true, canvas: target, ...rest } = options
+  for (const key of ['fps', 'dpr', 'scale', 'width', 'height']) {
+    const value = options[key]
+    if (value != null && (!Number.isFinite(value) || value <= 0)) throw new RangeError(`[SnapDOM] stream: ${key} must be positive and finite`)
+  }
+  const opts = { ...rest, dpr: rest.dpr ?? (globalThis.devicePixelRatio || 1) }
+  const sized = opts.width != null || opts.height != null
+  const policy = opts.filter || (Array.isArray(opts.exclude) ? opts.exclude.length : opts.exclude)
+  const fullReason = !patches ? 'patches off'
+    : policy || opts.excludeMode === 'remove' ? 'exclusion policy'
+      : opts.clip || opts.outerShadows || opts.backgroundColor ? 'root geometry' : null
+  let k = (opts.scale ?? 1) * opts.dpr
+  let patchOptions = opts
+  const canvas = target ?? document.createElement('canvas')
   const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('[SnapDOM] stream: the output canvas needs a 2D context')
   const dirty = new Set()
   const restyled = new Set() // elements whose own attributes changed: their box may have too
   const rects = new WeakMap() // element -> rect at the last paint that covered it
@@ -240,10 +249,12 @@ export function stream(element, options = {}) {
   let lastKeyframe = 0
   let keyframeDue = false // set from idle time once the keyframe interval has passed
   let fullMs = 0
-  let idleAsked = false
+  let idle = null
+  let raf
+  let refreshDue = false
   let stopped = false
   let busy = false
-  let lastTick = 0
+  let lastTick = -Infinity
   let rootRect = null
   let animating = new Set() // targets of the animations running at the last tick
   let ox = 0, oy = 0 // canvas pixels from the canvas origin to the root's border box
@@ -315,7 +326,7 @@ export function stream(element, options = {}) {
   /** The box a change to `node` can be repainted through, or null for a full frame. */
   function hostFor(node) {
     let el = node?.nodeType === 1 ? node : node?.parentElement
-    if (!el || el === element || !element.contains(el)) return null
+    if (!el || el === element) return null
     const chain = [], styles = []
     for (let a = el; a && a !== element; a = a.parentElement) { chain.push(a); styles.push(getComputedStyle(a)) }
     // Search above the highest ancestor with an effect.
@@ -357,7 +368,7 @@ export function stream(element, options = {}) {
     return null
   }
 
-  async function full() {
+  async function full(invalidate = false) {
     const t0 = performance.now()
     // Read before the capture, at every full frame. A pointer that moves while it runs is then
     // diffed next tick; read after it, the first capture left the events nothing to go by, and
@@ -369,19 +380,29 @@ export function stream(element, options = {}) {
     // A full frame is the one long task of a stream; 'auto' lets a long clone yield (#503).
     // Lab, 1000 cards under constant edits: worst frame gap 67 -> 33 ms. Under edits on
     // every frame a big tree tears and redoes in one task, which only the interval helps.
-    const res = await held(() => capture(element, { fast: 'auto', ...opts }), t0)
+    const fullOptions = { fast: 'auto', ...opts }
+    if (invalidate) fullOptions.invalidate = true
+    const res = await held(() => capture(element, fullOptions), t0)
+    if (stopped) return []
     const { vbW, vbH, contentX = 0, contentY = 0 } = res.meta
-    const src = WEBKIT ? await res.toCanvas() : await decode(res.url)
+    // Let the core size and clamp explicit output dimensions. A uniform scale can
+    // still patch, but the patch itself must never inherit the whole frame's width.
+    const src = WEBKIT || sized || opts.backgroundColor ? await res.toCanvas() : await decode(res.url)
+    if (stopped) return []
     const drawn = performance.now()
-    const w = Math.round(vbW * k), h = Math.round(vbH * k)
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
+    const w = sized ? src.width : Math.max(1, Math.round(vbW * k))
+    const h = sized ? src.height : Math.max(1, Math.round(vbH * k))
+    if (sized) {
+      k = w / vbW
+      patchOptions = k === h / vbH ? { ...opts, width: undefined, height: undefined, scale: k / opts.dpr } : null
+    }
+    if (canvas.width !== w || canvas.height !== h || (target && !stats.full)) { canvas.width = w; canvas.height = h }
     ctx.clearRect(0, 0, w, h)
     ctx.drawImage(src, 0, 0, w, h)
     ox = contentX * k
     oy = contentY * k
-    snapshotLayout()
+    if (!fullReason && patchOptions) snapshotLayout()
     lastKeyframe = performance.now()
-    keyframeDue = false
     fullMs = lastKeyframe - t0
     spans.push([drawn, lastKeyframe])
     stats.full++
@@ -431,7 +452,7 @@ export function stream(element, options = {}) {
     const x0 = Math.floor(left + 0.001), y0 = Math.floor(top + 0.001)
     const phase = { x: (left - x0) / k, y: (top - y0) / k }
     // Always passed, even at phase zero: it also lays the root out at its exact width.
-    const res = await held(() => capture(host, { ...opts, __subpixel: phase }))
+    const res = await held(() => capture(host, { ...patchOptions, __subpixel: phase }))
     const { vbW, vbH, contentX = 0, contentY = 0 } = res.meta
     const x = Math.round(x0 - contentX * k), y = Math.round(y0 - contentY * k)
     const w = Math.round(vbW * k), h = Math.round(vbH * k)
@@ -482,7 +503,7 @@ export function stream(element, options = {}) {
       if (stopped) return null
       const drawnAt = rectOf(host)
       const r = pixelRect(drawnAt)
-      return { drawnAt, r, res: await held(() => capture(element, { ...opts, clip: { x: rootRect.left + scrollX + r.left, y: rootRect.top + scrollY + r.top, width: r.right - r.left, height: r.bottom - r.top } })) }
+      return { drawnAt, r, res: await held(() => capture(element, { ...patchOptions, clip: { x: rootRect.left + scrollX + r.left, y: rootRect.top + scrollY + r.top, width: r.right - r.left, height: r.bottom - r.top } })) }
     })
     windows = turn.then(nextTask, nextTask)
     const shot = await turn
@@ -550,16 +571,21 @@ export function stream(element, options = {}) {
 
   /** Hosts for this frame, or the reason only a full frame is safe. */
   function plan() {
-    if (!patches) return 'patches off'
-    if (forceFull) return 'resize'
+    if (refreshDue) return 'refresh'
     if (keyframeDue) return 'keyframe'
+    if (forceFull) return 'resize'
+    // A predicate or selector can hide an ancestor or a sibling of a dirty host.
+    // Only the root sees the complete policy and the layout after removals.
+    if (fullReason || !patchOptions) return fullReason || 'root geometry'
     const now = element.getBoundingClientRect()
     if (!sameRect({ left: 0, top: 0, width: now.width, height: now.height }, { left: 0, top: 0, width: rootRect.width, height: rootRect.height })) return 'root resized'
     rootRect = now
     const hosts = new Set()
     regions.clear()
+    movedFrom.clear()
     for (const node of dirty) {
-      if (!node?.isConnected) return 'node removed'
+      if (!node?.isConnected || !element.contains(node)) return 'node removed'
+      if (node.closest?.('[data-capture="exclude"]')) return 'excluded ancestor'
       let host = hostFor(node)
       // A box that moved or resized may have moved its siblings, and a restyled box may have
       // changed its own edges, which only a solid backdrop lets the patch redraw. If an
@@ -608,7 +634,7 @@ export function stream(element, options = {}) {
 
   async function tick() {
     if (stopped) return
-    requestAnimationFrame(tick)
+    raf = requestAnimationFrame(tick)
     const now = performance.now()
     if (busy || (fps && now - lastTick < 1000 / fps)) return
     // A running animation repaints its target every frame, and once more when it stops: the
@@ -631,13 +657,12 @@ export function stream(element, options = {}) {
     }
     netTargets(observer.takeRecords(), dirty, restyled)
     // The keyframe waits for idle time, so it never lands on top of a burst of edits.
-    if (!keyframeDue && !idleAsked && now - lastKeyframe > Math.max(KEYFRAME_MS, fullMs * KEYFRAME_COST)) {
-      idleAsked = true
-      const due = () => { keyframeDue = true; idleAsked = false }
-      if (typeof requestIdleCallback === 'function') requestIdleCallback(due, { timeout: KEYFRAME_MS })
+    if (!keyframeDue && idle === null && now - lastKeyframe > Math.max(KEYFRAME_MS, fullMs * KEYFRAME_COST)) {
+      const due = () => { keyframeDue = true; idle = null }
+      if (typeof requestIdleCallback === 'function') idle = requestIdleCallback(due, { timeout: KEYFRAME_MS })
       else due()
     }
-    if (!dirty.size && !forceFull && !keyframeDue) { stats.skipped++; return }
+    if (!dirty.size && !forceFull && !keyframeDue && !refreshDue) { stats.skipped++; return }
     busy = true
     lastTick = now
     spans = []
@@ -647,12 +672,19 @@ export function stream(element, options = {}) {
       dirty.clear()
       restyled.clear()
       const reason = typeof hosts === 'string' ? hosts : null
-      forceFull = false
-      const out = reason ? await full() : hosts.length ? await patch(hosts) : []
+      const invalidate = refreshDue || keyframeDue
+      refreshDue = keyframeDue = forceFull = false
+      const out = reason ? await full(invalidate) : await patch(hosts)
+      if (stopped) return
       // Records produced by our own capture are net-zero; anything else lands next frame.
       netTargets(observer.takeRecords(), dirty, restyled)
       stats.lastMs = performance.now() - now
       if (out.length) onFrame?.({ full: !!reason, reason, rects: out, ms: stats.lastMs, busyMs: covered(spans), canvas })
+    } catch (error) {
+      if (stopped) return
+      stop()
+      if (onError) onError(error)
+      else console.error('[SnapDOM] stream stopped', error)
     } finally {
       busy = false
     }
@@ -665,22 +697,36 @@ export function stream(element, options = {}) {
       // Edits from before the capture are in it. Edits landing while it runs may come after
       // it read the DOM: they stay dirty for the first tick. Dropping them here lost them
       // until a keyframe (a 1000-card lab under edits kept stale cards for seconds).
-      await full()
+      const rects = await full()
+      if (stopped) return
       netTargets(observer.takeRecords(), dirty, restyled)
-      onFrame?.({ full: true, reason: 'start', rects: [{ x: 0, y: 0, width: canvas.width, height: canvas.height }], ms: 0, busyMs: 0, canvas })
+      stats.lastMs = fullMs
+      lastTick = performance.now()
+      onFrame?.({ full: true, reason: 'start', rects, ms: fullMs, busyMs: covered(spans), canvas })
+      if (!stopped) raf = requestAnimationFrame(tick)
+    } catch (error) {
+      stop()
+      throw error
     } finally { busy = false }
-    requestAnimationFrame(tick)
   })()
 
-  return {
-    canvas,
-    ready,
-    stats,
-    stop() {
-      stopped = true
-      observer.disconnect()
-      for (const type of EVENTS) element.removeEventListener(type, onEvent, true)
-      removeEventListener('resize', onResize)
-    },
+  function stop() {
+    if (stopped) return
+    stopped = true
+    if (raf != null) cancelAnimationFrame(raf)
+    if (idle !== null) cancelIdleCallback(idle)
+    observer.disconnect()
+    for (const type of EVENTS) element.removeEventListener(type, onEvent, true)
+    removeEventListener('resize', onResize)
+    dirty.clear()
+    restyled.clear()
+    animating.clear()
+    hovered.clear()
+    floaters = glass = []
+    backdrops.clear()
+    movedFrom.clear()
+    regions.clear()
   }
+
+  return { canvas, ready, stats, stop, refresh() { refreshDue = true } }
 }

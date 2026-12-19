@@ -1,5 +1,12 @@
 # Stream changes
 
+## Unreleased
+
+- Keep excluded ancestors hidden across repaints. Detect one-for-one element replacements and refresh cached styles on idle keyframes.
+- Add `refresh()` and `onError`, report first-frame timing and prevent callbacks after `stop()`.
+- Honor explicit dimensions, DPR, output canvas and export hook overrides. Validate sizes and rates.
+- Release recorder tracks and timers on success and failure. Round the scoreboard clock across minute boundaries.
+
 ## 1.1.0
 
 > 30 November 2026

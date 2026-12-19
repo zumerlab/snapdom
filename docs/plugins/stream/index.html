@@ -8,8 +8,24 @@
   <meta name="twitter:title" content="Stream DOM to canvas for WebGL and video — SnapDOM">
   <meta name="twitter:description" content="Stream a live DOM element to a canvas for WebGL textures, video overlays or WebRTC. SnapDOM Stream repaints changed regions and reuses the same canvas.">
   <meta name="twitter:image" content="https://snapdom.dev/assets/og-card.jpg"><meta name="theme-color" content="#F7F9FC"><link rel="stylesheet" href="../../shared.css"><link rel="stylesheet" href="../../page.css"><link rel="stylesheet" href="../../navigation.css"><link rel="stylesheet" href="../../panes.css"><link rel="stylesheet" href="../../plugin-demos.css"><script defer src="../../site.js"></script><link rel="stylesheet" href="../../code.css"><script defer data-manual src="../../assets/prism/prism.min.js"></script><style>
-  /* The same frame rule the showcase uses for its embedded labs. */
-  .lab-frame { display: block; width: 100%; height: 520px; border: 0; background: transparent; }
+  #stream-demo { scroll-margin-top: 85px; font: 14px/1.4 Roboto, sans-serif; }
+  #stream-demo .demo-panel-head, .stream-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .stream-controls { margin-top: 16px; }
+  .stream-controls button { border-color: currentColor; }
+  .stream-controls label { display: flex; align-items: center; gap: 6px; }
+  .stream-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .stream-board { display: grid; gap: 3px; padding: 14px; color: white; background: #122238; font: 700 18px/1.3 Roboto, sans-serif; }
+  .stream-board header { display: flex; justify-content: space-between; margin-bottom: 9px; font-size: 12px; color: #b8cce0; }
+  .stream-board section { display: grid; grid-template-columns: 1fr 68px; background: #243a55; }
+  .stream-board span { padding: 12px; align-self: center; }
+  .stream-board b { padding: 6px 0; text-align: center; font: 900 30px/1.3 Roboto, sans-serif; font-variant-numeric: tabular-nums; background: #91efc2; color: #122238; }
+  .stream-board section + section b { background: #ffce7a; }
+  .stream-board footer { margin-top: 6px; font: 400 13px/1.4 Roboto, sans-serif; }
+  #stream-output { position: relative; background: #122238; }
+  #stream-output canvas { display: block; width: 100%; }
+  #stream-output i { position: absolute; pointer-events: none; outline: 2px solid #ee4a9b; outline-offset: -2px; }
+  #stream-stats { margin-top: 14px; color: #304362; font-variant-numeric: tabular-nums; }
+  @media (max-width: 720px) { .stream-pair { grid-template-columns: minmax(0, 1fr); } }
 </style><script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -69,6 +85,7 @@
 <link rel="preload" href="../../assets/fonts/roboto.woff2" as="font" type="font/woff2" crossorigin><script defer src="../../code-blocks.js"></script></head><body><a class="site-skip" href="#page-content" tabindex="0">Skip to content</a>
 <header class="site-head"><div class="site-head-inner"><a class="site-shell-brand" href="../../" aria-label="SnapDOM home"><span class="site-shell-mark"></span><span>SnapDOM</span></a><nav class="site-nav" aria-label="Main navigation"><div class="site-nav-group"><button type="button" class="site-nav-button" aria-expanded="false">Learn</button><div class="site-nav-panel"><a class="site-nav-item sec-capture" href="../../docs/"><span class="sec-dot"></span><span class="site-nav-item-label">Docs</span><span class="site-nav-item-desc">API, options and quick start</span></a><a class="site-nav-item sec-start" href="../../how-to/"><span class="sec-dot"></span><span class="site-nav-item-label">How-to</span><span class="site-nav-item-desc">Recipes and framework guides</span></a><a class="site-nav-item sec-ecosystem" href="../../compare/"><span class="sec-dot"></span><span class="site-nav-item-label">Compare</span><span class="site-nav-item-desc">SnapDOM vs html2canvas and others</span></a></div></div><div class="site-nav-group is-current"><button type="button" class="site-nav-button" aria-expanded="false">Explore</button><div class="site-nav-panel"><a class="site-nav-item sec-labs" href="../../showcase/"><span class="sec-dot"></span><span class="site-nav-item-label">Showcase</span><span class="site-nav-item-desc">Live demos and labs</span></a><a class="site-nav-item sec-export" href="../../plugins/" aria-current="page"><span class="sec-dot"></span><span class="site-nav-item-label">Plugins</span><span class="site-nav-item-desc">PDF, Vector, Stream and the toolbox</span></a><a class="site-nav-item sec-capture" href="../../snapstudio/"><span class="sec-dot"></span><span class="site-nav-item-label">SnapStudio</span><span class="site-nav-item-desc">The Chrome and Firefox extension</span></a><a class="site-nav-item sec-record" href="../../blog/"><span class="sec-dot"></span><span class="site-nav-item-label">Blog</span><span class="site-nav-item-desc">Engineering notes</span></a></div></div><div class="site-nav-group"><button type="button" class="site-nav-button" aria-expanded="false">Community</button><div class="site-nav-panel"><a class="site-nav-item sec-ecosystem" href="../../ecosystem/"><span class="sec-dot"></span><span class="site-nav-item-label">Ecosystem</span><span class="site-nav-item-desc">SnapStudio, SnapDiff, SnapEye, SnapSurf</span></a><a class="site-nav-item sec-context" href="../../made-with/"><span class="sec-dot"></span><span class="site-nav-item-label">Made with</span><span class="site-nav-item-desc">Projects using SnapDOM</span></a></div></div></nav><button type="button" class="site-menu-button" aria-expanded="false">Menu</button><a class="site-try" href="../../snapstudio/">Try SnapStudio</a><a class="site-shell-github" aria-label="SnapDOM on GitHub" href="https://github.com/zumerlab/snapdom" target="_blank" rel="noopener"><span>GitHub</span><span class="site-shell-stars">★ <span data-star-count>8K</span></span></a></div></header><main id="main" class="pane plugin-page"><aside class="pane-side"><details class="pane-menu" open><summary>Plugins <span aria-hidden="true">/</span> Stream</summary><nav class="pane-nav" aria-label="Plugins"><div class="sec-export"><button type="button" class="pane-nav-head" aria-expanded="false"><span class="sec-dot"></span>Plugins</button><div class="pane-nav-items"><a href="../">All plugins</a></div></div><div class="sec-prepare"><button type="button" class="pane-nav-head" aria-expanded="false"><span class="sec-dot"></span>Prepare</button><div class="pane-nav-items"><a href="../redact-inputs/">Redact inputs</a><a href="../replace-text/">Replace text</a><a href="../filter/">Filter</a><a href="../color-tint/">Color tint</a><a href="../timestamp-overlay/">Timestamp overlay</a></div></div><div class="sec-export"><button type="button" class="pane-nav-head" aria-expanded="false"><span class="sec-dot"></span>Export</button><div class="pane-nav-items"><a href="../pdf/">PDF</a><a href="../vector/">Vector</a><a href="../html-export/">HTML export</a><a href="../ascii-export/">ASCII export</a><a href="../jxl/">JPEG XL</a></div></div><div class="sec-record"><button type="button" class="pane-nav-head" aria-expanded="true"><span class="sec-dot"></span>Record</button><div class="pane-nav-items"><a href="./" aria-current="page">Stream</a><a href="../gif-export/">GIF export</a><a href="../video-export/">Video export</a></div></div><div class="sec-context"><button type="button" class="pane-nav-head" aria-expanded="false"><span class="sec-dot"></span>Context</button><div class="pane-nav-items"><a href="../agent-map/">Agent map</a><a href="../context-export/">Context export</a></div></div><div class="sec-context"><button type="button" class="pane-nav-head" aria-expanded="true"><span class="sec-dot"></span>On this page</button><div class="pane-nav-items"><a href="#add-stream-to-a-page">Add Stream to a page</a><a href="#one-full-frame-then-patches">One full frame, then patches</a><a href="#one-function-and-the-pieces-around-it">One function, and the pieces around it</a><a href="#options-and-limits">Options and limits</a><a href="#questions">Questions</a></div></div><div class="sec-labs"><button type="button" class="pane-nav-head" aria-expanded="false"><span class="sec-dot"></span>Where it runs</button><div class="pane-nav-items"><a href="../../showcase/#stream-demo">Showcase demo</a><a href="../../labs/video-overlay/">Video overlay lab</a><a href="../../labs/webrtc-overlay/">WebRTC overlay lab</a><a href="../../labs/ascii-mirror/">ASCII mirror lab</a></div></div></nav></details></aside><article class="pane-read sec-record" id="page-content" tabindex="-1"><header class="doc-head"><div class="doc-head-bar"><nav class="doc-crumbs" aria-label="Breadcrumb"><a href="../">Plugins</a><span aria-hidden="true">/</span><span aria-current="page">Stream</span></nav><span class="doc-meta">Official plugin · MIT</span></div><h1>Stream a live element as a canvas.</h1><p class="doc-lead">Use a canvas that follows DOM changes as a WebGL texture, video overlay or live preview. Unchanged areas keep their pixels.</p></header><div class="pane-content pdf-reference">
 <section>
+  <p><a href="#stream-demo">Try the live scoreboard ↓</a></p>
   <span class="eyebrow">Quick start</span>
   <h2 id="add-stream-to-a-page">Add Stream to a page</h2>
   <p>Requires SnapDOM 3.4.0 or newer within 3.x. <a href="https://github.com/zumerlab/snapdom/tree/main/packages/stream">Source and MIT license</a>.</p>
@@ -76,10 +93,11 @@
   <pre><code>npm install @zumer/snapdom @zumer/snapdom-stream</code></pre>
 
   <p><code>stream(element, options)</code> returns the canvas, <code>ready</code> (a
-  promise for the first full frame), <code>stats</code> and <code>stop()</code>. The canvas is
-  updated in place and <code>onFrame</code> gets each repaint. Every capture option applies
-  (<code>scale</code>, <code>dpr</code>, <code>embedFonts</code>, <code>exclude</code> and the
-  rest).</p>
+  promise for the first full frame), <code>stats</code>, <code>refresh()</code> and <code>stop()</code>.
+  Mount the canvas outside the source element. The same canvas receives every repaint.</p>
+  <p>Using Stream 1.1.0 with exclusions? Set <code>patches: false</code> to prevent a changed child
+  inside an excluded block from reappearing. The fixes, <code>refresh()</code> and
+  <code>onError</code> described here are in the local development build.</p>
 
   <pre><code>import { stream } from '@zumer/snapdom-stream'
 
@@ -119,24 +137,23 @@ document.body.append(live.canvas)
     </div>
     <div>
       <dt>Idle keyframes</dt>
-      <dd>A keyframe in idle time heals anything the change tracking could not see, at most every
-      2 s and never more than 2% of the main thread.</dd>
+      <dd>Stream requests a fresh capture after at least two seconds or 50 times the last full
+      frame’s cost, whichever is longer. Browser scheduling and the frame rate cap can delay it further.</dd>
     </div>
     <div>
       <dt>Full frames and <code>frame.reason</code></dt>
       <dd>A frame that cannot be patched exactly is a full frame, and <code>frame.reason</code> says
-      why: <code>'root resized'</code>, <code>'no host for &lt;div.x&gt;'</code> and so on.
+      why, for example <code>'root resized'</code> or <code>'exclusion policy'</code>.
       <code>patches: false</code> repaints full frames only, for comparison.</dd>
     </div>
     <div>
       <dt>Pixel for pixel</dt>
-      <dd>Every patched frame is meant to match a full capture of the same DOM state pixel for
-      pixel. The test suite checks exactly that on Chromium, Firefox and WebKit.</dd>
+      <dd>Tests compare a patch with a full capture of the same state on Chromium, Firefox
+      and WebKit, allowing for differences in text and edge antialiasing.</dd>
     </div>
   </dl>
 
-  <p>Measured on a 1000px grid with one card changing per frame, median per frame, as
-  full capture / patch:</p>
+  <p>Median times measured in October 2026 on a 1000px grid with one card changing per frame</p>
   <div class="compare-table"><table>
     <thead><tr><th>Cards</th><th>Chromium full / patch</th><th>Firefox full / patch</th><th>WebKit full / patch</th></tr></thead>
     <tbody>
@@ -156,8 +173,15 @@ document.body.append(live.canvas)
   <dl class="spec">
     <div>
       <dt>stream(element, options)</dt>
-      <dd>The entry. Returns <code>{ canvas, ready, stats, stop() }</code>; the options are the
-      capture options plus the four listed further down.</dd>
+      <dd>Await <code>live.ready</code> before reading the first frame. Use <code>live.stats</code>
+      for full and patched frame counts, idle ticks and the last frame’s duration in milliseconds.</dd>
+    </div>
+    <div>
+      <dt>refresh() and stop()</dt>
+      <dd>Call <code>live.refresh()</code> after a stylesheet change. Multiple requests before
+      the next eligible frame produce one full frame with reason <code>refresh</code>.
+      <code>live.stop()</code> stops observation and suppresses pending callbacks, including
+      during startup. Repeated calls are safe. You can keep the last painted canvas.</dd>
     </div>
     <div>
       <dt>streamExport() and toStream()</dt>
@@ -185,7 +209,8 @@ stream(panel, { onFrame: (frame) =&gt; tex.update(frame) })
       <dt>recordCanvas(canvas, options)</dt>
       <dd>Composite <code>live.canvas</code> over anything with <code>drawImage</code>, and record
       the result. <code>rec.done</code> resolves to an MP4 or WebM Blob, whichever the browser
-      records.
+      records. Call <code>rec.stop()</code> to finish early. The recorder releases its own tracks
+      when it ends or fails. Stop the live stream separately.
       <pre><code>import { recordCanvas } from '@zumer/snapdom-stream'
 
 const rec = recordCanvas(output, { fps: 30, duration: 10000 })
@@ -231,13 +256,16 @@ document.body.append(live.canvas)</code></pre></dd>
 <section>
   <span class="eyebrow">Options</span>
   <h2 id="options-and-limits">Options and limits</h2>
-  <p>All capture options apply (<code>scale</code>, <code>dpr</code>,
-  <code>embedFonts</code>, <code>exclude</code> and the rest), plus these four.</p>
+  <p>Use a dedicated 2D <code>canvas</code> or let Stream create one. As in a still capture,
+  <code>width</code> and <code>height</code> override <code>scale</code>. One dimension preserves
+  the aspect ratio. <code>dpr</code> multiplies the output dimensions. Use positive, finite sizes and rates.</p>
 
   <dl class="spec">
     <div><dt>onFrame(frame)</dt><dd>Called after each repaint with
       <code>{ full, reason, rects, ms, busyMs, canvas }</code>. <code>ms</code> is wall time;
       <code>busyMs</code> is the part the stream held the main thread, the one to budget on.</dd></div>
+    <div><dt>onError(error)</dt><dd>Startup errors reject <code>ready</code>. Later errors
+      stop the stream and call this handler. Without a handler, Stream logs the error.</dd></div>
     <div><dt>fps</dt><dd>Upper bound on repaints per second. Default: every animation frame.</dd></div>
     <div><dt>patches</dt><dd><code>true</code>. <code>false</code> repaints full frames only, for
       comparison.</dd></div>
@@ -249,14 +277,15 @@ document.body.append(live.canvas)</code></pre></dd>
 
   <h3 id="limits">Limits</h3>
   <dl class="spec">
-    <div><dt>Full frames</dt><dd>A change with no box that can be repainted standalone repaints a
-      window of the enclosing box that kept its rect, with everything that paints there. It is a full
-      frame only when nothing kept its rect (the root resized), a node was removed, a blur, drop-shadow
-      or <code>url()</code> filter above the change spreads it, a <code>backdrop-filter</code> box
-      overlaps it, a positioned box overlaps a host that cannot be a window, or the patches would cover
-      more than half of the canvas.</dd></div>
-    <div><dt>CSSOM edits</dt><dd>Programmatic CSSOM edits (<code>insertRule</code>,
-      <code>rule.style</code>) produce no signal; the keyframe heals them.</dd></div>
+    <div><dt>Exclusions</dt><dd><code>exclude</code>, <code>filter</code> and
+      <code>excludeMode: 'remove'</code> require full frames. With the default hide mode,
+      changes inside <code>data-capture="exclude"</code> repaint the root. Unrelated cards can still patch.</dd></div>
+    <div><dt>Full frames</dt><dd>A root resize, overlapping effects or patches covering more than half
+      the canvas may require a full repaint. Explicit clips, outer shadows, a background fill and
+      unequal pixel scales on the two axes also use full frames. For a plugin that paints the whole
+      root, such as a timestamp, use <code>patches: false</code>.</dd></div>
+    <div><dt>CSSOM edits</dt><dd>Changes through <code>insertRule</code> or <code>rule.style</code>
+      produce no mutation record. Call <code>live.refresh()</code> or wait for a keyframe.</dd></div>
     <div><dt>Spilled ink</dt><dd>Text ink that spills past a box edge onto a pixel shared with a
       neighbour waits for the keyframe.</dd></div>
     <div><dt>Core version</dt><dd>Requires SnapDOM 3.4.0 or newer for pixel-aligned patches at fractional positions.</dd></div>
@@ -269,9 +298,7 @@ document.body.append(live.canvas)</code></pre></dd>
   <div class="faq">
     <div>
       <h3 id="is-the-canvas-a-video-of-the-element">Is the canvas a video of the element?</h3>
-      <p>No. It is a capture, redrawn where the element changed. The first frame is a full capture;
-      after that only the changed boxes are captured and drawn into their rects, and a keyframe in
-      idle time heals anything the tracking could not see.</p>
+      <p>No. It is a capture, redrawn where the element changed. The first frame is a full capture. Later frames repaint individual boxes when possible.</p>
     </div>
     <div>
       <h3 id="how-do-i-know-whether-a-frame-was-patched">How do I know whether a frame was patched?</h3>
@@ -295,25 +322,47 @@ document.body.append(live.canvas)</code></pre></dd>
       <h3 id="where-can-i-see-it-running">Where can I see it running?</h3>
       <p>Three labs are built on it: the <a href="../../labs/video-overlay/">video overlay</a>, the
       <a href="../../labs/webrtc-overlay/">WebRTC overlay</a> and the
-      <a href="../../labs/ascii-mirror/">ASCII mirror</a>, which is the demo below. The
+      <a href="../../labs/ascii-mirror/">ASCII mirror</a>, which converts each frame into text. The
       <a href="../../showcase/#stream-demo">showcase</a> has a stream demo too.</p>
     </div>
   </div>
 </section>
 
-</div></article><div class="pane-demo sec-record"><section class="demo-panel" aria-label="Live demo"><header class="demo-panel-head"><span class="demo-panel-title">Try it here<span class="demo-panel-sub">ASCII mirror lab</span></span></header><div class="demo-panel-body" tabindex="0" role="region" aria-label="Scrollable live demo"><iframe class="lab-frame" src="../../labs/ascii-mirror/?embed" title="ASCII mirror demo" loading="lazy"></iframe></div><div class="demo-panel-status" role="status">Edit the live card: its changes appear in the ASCII preview. The cube uses the streamed canvas as a texture.</div></section></div></main><footer class="site-foot"><nav class="site-foot-directory" aria-label="Site directory"><div><h2>Learn</h2><a href="../../docs/">Documentation</a><a href="../../docs/#quick-start">Quick start</a><a href="../../how-to/">How-to recipes</a><a href="../../how-to/#frameworks">Framework guides</a><a href="../../compare/">Compare</a></div><div><h2>Explore</h2><a href="../../showcase/">Showcase</a><a href="../../plugins/">Plugins</a><a href="../../plugins/pdf/">PDF</a><a href="../../plugins/vector/">Vector</a><a href="../../plugins/stream/">Stream</a><a href="../../docs/plugins/#build">Writing plugins</a><a href="../../showcase/#labs">Labs</a><a href="../../blog/">Blog</a></div><div><h2>Community</h2><a href="../../ecosystem/">Ecosystem</a><a href="../../snapstudio/">SnapStudio</a><a href="../../tools/snapdiff/">SnapDiff</a><a href="../../tools/snapeye/">SnapEye</a><a href="../../tools/snapsurf/">SnapSurf</a><a href="../../made-with/">Made with</a><a href="../../plugins/#community-plugins">Community plugins</a><a href="https://github.com/zumerlab/snapdom">GitHub</a><a href="https://www.npmjs.com/package/@zumer/snapdom">npm</a><a href="https://github.com/sponsors/tinchox5">Sponsors</a></div></nav><div class="site-foot-legal"><p>MIT © <a href="https://zumerlab.com/">Zumerlab</a></p></div></footer><script type="module">
+</div></article><div class="pane-demo sec-record">
+  <section class="demo-panel" aria-label="Live scoreboard" id="stream-demo">
+    <header class="demo-panel-head">
+      <span class="demo-panel-title">Live scoreboard</span>
+      <button class="demo-act is-primary" id="stream-toggle" disabled>Starting…</button>
+      <button class="demo-act" id="stream-reset">Reset score</button>
+    </header>
+    <div class="demo-panel-body">
+      <div class="stream-pair">
+        <div>
+          <p class="demo-label">Source element</p>
+          <div class="stream-board" id="stream-source">
+            <header>COURT 01 <time>00:00</time></header>
+            <section><span>Harbor</span><b>21</b></section>
+            <section><span>Summit</span><b>18</b></section>
+            <footer data-capture="exclude">Off air · Next camera 03</footer>
+          </div>
+        </div>
+        <div>
+          <p class="demo-label">Stream canvas · pink outlines show repaints</p>
+          <div id="stream-output"></div>
+        </div>
+      </div>
+      <div class="stream-controls">
+        <button class="demo-act" data-point="0">Harbor +1</button>
+        <button class="demo-act" data-point="1">Summit +1</button>
+        <label><input type="checkbox" id="stream-patches" checked> Repaint changes only</label>
+      </div>
+      <div id="stream-stats"></div>
+    </div>
+    <div class="demo-panel-status" role="status">Add a point and watch the canvas. The off-air note stays on the source.</div>
+  </section>
+</div></main><footer class="site-foot"><nav class="site-foot-directory" aria-label="Site directory"><div><h2>Learn</h2><a href="../../docs/">Documentation</a><a href="../../docs/#quick-start">Quick start</a><a href="../../how-to/">How-to recipes</a><a href="../../how-to/#frameworks">Framework guides</a><a href="../../compare/">Compare</a></div><div><h2>Explore</h2><a href="../../showcase/">Showcase</a><a href="../../plugins/">Plugins</a><a href="../../plugins/pdf/">PDF</a><a href="../../plugins/vector/">Vector</a><a href="../../plugins/stream/">Stream</a><a href="../../docs/plugins/#build">Writing plugins</a><a href="../../showcase/#labs">Labs</a><a href="../../blog/">Blog</a></div><div><h2>Community</h2><a href="../../ecosystem/">Ecosystem</a><a href="../../snapstudio/">SnapStudio</a><a href="../../tools/snapdiff/">SnapDiff</a><a href="../../tools/snapeye/">SnapEye</a><a href="../../tools/snapsurf/">SnapSurf</a><a href="../../made-with/">Made with</a><a href="../../plugins/#community-plugins">Community plugins</a><a href="https://github.com/zumerlab/snapdom">GitHub</a><a href="https://www.npmjs.com/package/@zumer/snapdom">npm</a><a href="https://github.com/sponsors/tinchox5">Sponsors</a></div></nav><div class="site-foot-legal"><p>MIT © <a href="https://zumerlab.com/">Zumerlab</a></p></div></footer><script type="module">
 // The sidebar groups fold like on the PDF page, whose runner (plugin-demos.js) wires them there.
 document.querySelectorAll('.pane-nav-head').forEach(button => button.addEventListener('click', () => button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'))))
 
-// The lab frame takes the height of the demo it shows, the same fit the showcase applies.
-// It measures the demo, not the document: lab pages use viewport units, so the document grows
-// with the frame and would never settle.
-for (const frame of document.querySelectorAll('.lab-frame')) {
-  frame.addEventListener('load', () => {
-    const demo = frame.contentDocument.querySelector('.pane-content [class^="lab-"]')
-    if (!demo) return
-    const fit = () => { frame.style.height = Math.ceil(demo.getBoundingClientRect().bottom + frame.contentWindow.scrollY) + 'px' }
-    new ResizeObserver(fit).observe(demo); fit()
-  })
-}
-</script></body></html>
+</script>
+<script type="module" src="./scoreboard.js"></script></body></html>

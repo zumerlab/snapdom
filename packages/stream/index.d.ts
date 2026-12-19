@@ -14,6 +14,8 @@ export interface StreamFrame {
 }
 
 export interface StreamOptions extends SnapdomOptions {
+  /** A failure after ready stops the stream. Startup errors reject ready instead. */
+  onError?: (error: unknown) => void
   onFrame?: (frame: StreamFrame) => void
   /** Cap on frames per second; default every animation frame. */
   fps?: number
@@ -27,6 +29,9 @@ export interface Stream {
   canvas: HTMLCanvasElement
   ready: Promise<void>
   stats: { full: number; patch: number; skipped: number; lastMs: number }
+  /** Schedule a fresh full frame, even after CSSOM edits. Calls before a tick coalesce. */
+  refresh(): void
+  /** Stop observing and suppress pending frames. Safe before ready and on repeated calls. */
   stop(): void
 }
 
