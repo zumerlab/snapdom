@@ -1,5 +1,13 @@
 # Stream changes
 
+## 1.2.0
+
+> 19 December 2026
+
+**Features**
+
+- **stream:** refresh live captures and preserve exclusions across repaints [`8957c3f`](https://github.com/zumerlab/snapdom/commit/8957c3f87729b90848236ecd745b2b1a08f56f40)
+
 ## Unreleased
 
 - Keep excluded ancestors hidden across repaints. Detect one-for-one element replacements and refresh cached styles on idle keyframes.
