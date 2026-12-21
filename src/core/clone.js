@@ -853,6 +853,29 @@ export async function deepClone(node, sessionCache, options) {
       debugWarn(options, 'Your filter function threw; the element was kept.', err)
     }
   }
+  // Even cloneNode(false) can copy a closed, clonable shadow tree and fire image handlers
+  // (#629). Let plugins replace the host before making a hidden shell or clip husk.
+  // (Node = finished replacement clone, null = skip node, undefined = continue).
+  // Hooks are collected once per capture in captureDOM; zero cost when unused.
+  if (sessionCache.resolveNodeHooks) {
+    for (const hook of sessionCache.resolveNodeHooks) {
+      let out
+      try { out = await hook(node, options) } catch (e) {
+        debugWarn(sessionCache, 'A plugin\'s resolveNode hook threw; ignored it.', e)
+      }
+      if (out === null) return null
+      if (out?.nodeType) {
+        if (out.nodeType === Node.ELEMENT_NODE) {
+          // Same treatment as built-in tag handlers: map to the source and carry its box
+          // styles so the replacement keeps the original layout.
+          sessionCache.nodeMap.set(out, node)
+          inlineAllStyles(node, /** @type {Element} */ (out), sessionCache, options)
+        }
+        return out
+      }
+    }
+  }
+
   // #507: nothing under display:none paints (800 hidden menu items: 40.4 ms to 5.8 ms). The
   // shell keeps :nth-child matching and its <style> clones. Exempt: <style> (display:none in
   // every UA sheet), <option> (a hidden selected one is its <select>'s label) and SVG (an
@@ -873,31 +896,9 @@ export async function deepClone(node, sessionCache, options) {
     }
     return shell
   }
-  // Clip mode: prune subtrees painting entirely outside the window, before any plugin hook or
-  // tag handler spends work on them.
+  // Clip mode: prune subtrees painting entirely outside the window, before built-in tag handling.
   if (sessionCache.clip && isOutsideClip(node, sessionCache.clip)) {
     return makeClipHusk(node, sessionCache.clip)
-  }
-  // Per-node plugin hook: the first plugin whose resolveNode returns a value wins
-  // (Node = finished replacement clone, null = skip node, undefined = continue).
-  // Hooks are collected once per capture in captureDOM; zero cost when unused.
-  if (sessionCache.resolveNodeHooks) {
-    for (const hook of sessionCache.resolveNodeHooks) {
-      let out
-      try { out = await hook(node, options) } catch (e) {
-        debugWarn(sessionCache, 'A plugin\'s resolveNode hook threw; ignored it.', e)
-      }
-      if (out === null) return null
-      if (out?.nodeType) {
-        if (out.nodeType === Node.ELEMENT_NODE) {
-          // Same treatment as built-in tag handlers: map to the source and carry its box
-          // styles so the replacement keeps the original layout.
-          sessionCache.nodeMap.set(out, node)
-          inlineAllStyles(node, /** @type {Element} */ (out), sessionCache, options)
-        }
-        return out
-      }
-    }
   }
 
   // An <iframe> goes to its handler even as a placeholder: its plain clone renders an empty frame.

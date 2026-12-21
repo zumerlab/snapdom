@@ -478,13 +478,13 @@ export interface SnapdomPlugin {
   defineExports?(context: CaptureContext): ExportMap | Promise<ExportMap>;
 
   /**
-   * Per-node hook, called for every element while the clone is built (after the compiled
-   * exclusion policy, before built-in iframe/canvas/video/audio handling). First plugin
-   * returning a value wins:
+   * Called for each visited element after exclude/filter, before pruning hidden or
+   * out-of-clip subtrees and before built-in iframe/canvas/video/audio handling.
+   * First plugin returning a value wins:
    * - Node → used as the finished clone for that node (mapped to source, box styles applied)
    * - null → skip the node entirely
    * - undefined → continue with the normal pipeline
-   * Runs on every node: keep checks cheap.
+   * Keep checks cheap.
    */
   resolveNode?(node: Element, context: CaptureContext): Node | null | undefined | Promise<Node | null | undefined>;
 

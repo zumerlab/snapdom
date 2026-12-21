@@ -78,9 +78,11 @@ successful export. A plugin with `beforeRender` or `afterRender` makes an
 
 ### Per-node hook: `resolveNode(node, ctx)`
 
-`resolveNode` runs once per source node while the clone is
-built (after the compiled exclusion policy, before built-in handling of
-iframe/canvas/video/audio).
+`resolveNode` runs once per element the cloner visits after `exclude` and `filter`.
+It runs before SnapDOM creates an empty copy of a `display: none` element or an
+element outside `clip`, so a plugin can replace even a host with a closed, clonable
+shadow root. Returning `undefined` keeps the usual pruning of those subtrees.
+Built-in handling of iframe/canvas/video/audio also runs after this hook.
 The first plugin that returns a value wins:
 
 - Return a **Node** → used as the finished clone for that node (subtree included). SnapDOM
