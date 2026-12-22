@@ -60,6 +60,17 @@ describe('background-attachment: fixed freeze', () => {
     expect(svg).toMatch(/background-position:\s*-?[\d.]+px\s+-?[\d.]+px/)
   })
 
+  it('reads the size of a fixed image whose address has quotes and brackets in it (#630)', async () => {
+    const el = document.createElement('div')
+    el.id = 'fixed-bracket-image'
+    const image = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='80' height='60'><g transform='scale(1)'/></svg>"
+    el.style.cssText = `width:100px;height:80px;background-image:url("${image}");background-attachment:fixed`
+    document.body.appendChild(el)
+    const result = await snapdom(el, { cache: 'disabled', burst: false })
+    const svg = new DOMParser().parseFromString(decodeURIComponent(result.url.split(',')[1]), 'image/svg+xml')
+    expect(svg.querySelector('#fixed-bracket-image').getAttribute('style')).toMatch(/background-size:\s*80px 60px/)
+  })
+
   it('inside a transformed ancestor, fixed just degrades to scroll (matches live rendering)', async () => {
     const wrap = document.createElement('div')
     wrap.style.transform = 'translateZ(0)'

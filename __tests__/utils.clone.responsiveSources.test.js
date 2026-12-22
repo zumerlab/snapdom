@@ -47,4 +47,15 @@ describe('responsive sources with a fallback src', () => {
     expect(clone.hasAttribute('srcset')).toBe(false)
     expect(img.hasAttribute('srcset')).toBe(true)
   })
+
+  it('takes a content: url() whose address has brackets in it whole (#630)', () => {
+    const img = document.createElement('img')
+    img.style.content = 'url("https://site.example/photo (1).png")'
+    document.body.appendChild(img)
+    const clone = img.cloneNode()
+
+    freezeImgSrcset(img, clone)
+
+    expect(decodeURI(clone.getAttribute('src'))).toBe('https://site.example/photo (1).png')
+  })
 })

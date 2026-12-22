@@ -7,7 +7,7 @@
  * @module utils/clone.helpers
  */
 
-import { debugWarn, getStyle } from './index.js'
+import { debugWarn, extractURL, getStyle } from './index.js'
 import { cache, EvictingMap } from '../core/cache.js'
 import { snapFetch } from '../modules/snapFetch.js'
 import { colorToRgba, inlineAllStyles, invalidateSnapshotsUnder } from '../modules/styles.js'
@@ -204,10 +204,7 @@ export function freezeImgSrcset(original, cloned, options = {}) {
     // content URLs, so freeze the replacement image as the clone's src here.
     let contentUrl = null
     const rawContent = getStyle(original).content
-    if (rawContent && rawContent.includes('url(')) {
-      const m = rawContent.match(/url\(["']?([^"')]+)["']?\)/)
-      if (m) contentUrl = m[1]
-    }
+    if (rawContent && rawContent.includes('url(')) contentUrl = extractURL(rawContent)
     const picture = original.closest?.('picture')
     // A data: src without responsive candidates needs no resolution, and the
     // currentSrc/src GETTERS would re-serialize its megabytes. With srcset, though,

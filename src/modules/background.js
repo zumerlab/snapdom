@@ -9,7 +9,7 @@
 import { processAssets } from '../utils/image.js'
 import { isFirefox, isIOS } from '../utils/browser.js'
 
-import { getStyle, inlineSingleBackgroundEntry, splitBackgroundImage } from '../utils'
+import { extractURL, getStyle, inlineSingleBackgroundEntry, splitBackgroundImage } from '../utils'
 import { needsBackgroundInline, snapshotFor } from './styles.js'
 
 /** Props that can contain url(...) and may need inlining. */
@@ -277,11 +277,11 @@ async function freezeFixedBackground(srcNode, cloneNode, style) {
     if (att !== 'fixed') { outSizes.push(size); outPositions.push(pos); continue }
     // Intrinsic dims: gradients have none (they fill the positioning area = viewport).
     let iw = 0, ih = 0
-    const urlMatch = layers[i] && layers[i].match(/url\(["']?([^"')]+)["']?\)/)
-    if (urlMatch) {
+    const url = layers[i] && extractURL(layers[i])
+    if (url) {
       try {
         const img = new Image()
-        img.src = urlMatch[1]
+        img.src = url
         await img.decode()
         iw = img.naturalWidth; ih = img.naturalHeight
       } catch { outSizes.push(size); outPositions.push(pos); continue }
