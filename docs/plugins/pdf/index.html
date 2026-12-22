@@ -195,6 +195,11 @@ const blob = await shot.toPdf({ page: 'a4', download: 'report.pdf' })</code></pr
   <p>The PDF can only embed fonts the capture carries, so capture with
   <code>snapdom(el, { embedFonts: true })</code>. System fonts have no file to embed. Copying text
   works the same with or without embedded fonts.</p>
+  <p>One variable TrueType font with a single weight axis (<code>wght</code>) can supply
+  several CSS weights. For example, Roboto 400, 500 and 700 can share one WOFF2 file on the
+  page. The PDF embeds a separate font for each weight, with only the glyphs used at that
+  weight by default. Custom <code>font-variation-settings</code> and unsupported variations
+  stay in the page image.</p>
   <p>Text is drawn as real letters wherever the page's own font file can draw it, which needs
   embedded fonts. The letters that are drawn leave the page image, so each one is in the file once.
   Text in a system font, right-to-left and complex scripts, and translucent or outlined text stay
@@ -326,6 +331,9 @@ const blob = await shot.toPdf({ page: 'a4', download: 'report.pdf' })</code></pr
   <h2 id="warnings">When something looks wrong</h2>
   <p>The plugin warns in the console with a <code>[snapdom-pdf]</code> prefix: a block split across
   pages, a link without a target, text cut off. The same warnings arrive in the report.</p>
+  <p>Successful font embedding, vector text painting and PDF/UA-1 claims appear only in
+  <code>onReport</code>. Their codes remain in <code>report.warnings</code> and
+  <code>report.counts</code> for compatibility.</p>
   <p>A grey box where an image should be means the capture could not read that image. It shows up in
   the capture's <code>result.warnings</code> as <code>image-fallback</code>.
   <a href="../../how-to/pdf-cross-origin-images/">Export a PDF with cross-origin images</a> explains
