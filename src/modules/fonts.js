@@ -831,7 +831,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
     for (const m of cssText.matchAll(IMPORT_ANY_RE)) {
       const u = importedUrl(m)
       if (!u || isIconFontStylesheet(u, iconMatchers) || excludedFontURL(u, domains, doc.baseURI)) continue
-      const hasLink = !!doc.querySelector(`link[rel="stylesheet"][href="${u}"]`)
+      const hasLink = !!doc.querySelector(`link[rel="stylesheet"][href="${CSS.escape(u)}"]`)
       if (!hasLink) importUrls.push(u)
     }
   }
@@ -842,7 +842,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   const injectedLinks = []
   if (importUrls.length) {
     await Promise.all(importUrls.map((u) => new Promise((resolve) => {
-      if (doc.querySelector(`link[rel="stylesheet"][href="${u}"]`)) return resolve(null)
+      if (doc.querySelector(`link[rel="stylesheet"][href="${CSS.escape(u)}"]`)) return resolve(null)
       const link = doc.createElement('link')
       link.rel = 'stylesheet'
       link.href = u
@@ -888,7 +888,11 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   const linkNodes = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).filter(l => !!l.href)
   for (const l of injectedLinks) { try { l.remove() } catch { /* ok */ } }
 
-  for (const link of linkNodes) {
+  // Once pushState moves the page, a relative link.href reads as another address; the loaded
+  // sheet keeps its own (#630).
+  const links = linkNodes.map((l) => ({ sheet: l.sheet, href: l.sheet?.href || l.href }))
+
+  for (const link of links) {
     try {
       // Whole-URL skip: only for stylesheets that hold nothing but icon fonts (#493)
       if (isIconFontStylesheet(link.href, iconMatchers)) continue
@@ -903,14 +907,10 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
       }
 
       if (sameOrigin) {
-        const sheet = Array.from(doc.styleSheets).find(s => s.href === link.href)
-        if (sheet) {
-          try {
-            const rules = sheet.cssRules || []
-            cssText = Array.from(rules).map(r => r.cssText).join('')
-          } catch {
-            // fallback to fetch below
-          }
+        try {
+          cssText = Array.from(link.sheet?.cssRules || []).map(r => r.cssText).join('')
+        } catch {
+          // fallback to fetch below
         }
       }
 
@@ -1079,7 +1079,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   // participate in the same font matching as ordinary sheets.
   const sheets = new Set([...doc.styleSheets, ...(doc.adoptedStyleSheets || [])])
   for (const sheet of sheets) {
-    if (sheet.href && linkNodes.some(l => l.href === sheet.href)) continue
+    if (sheet.href && links.some(l => l.href === sheet.href)) continue
     try {
       const rootHref = sheet.href || doc.baseURI || (location.origin + '/')
       if (rootHref) visitedSheets.add(rootHref)
