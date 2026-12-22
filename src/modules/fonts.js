@@ -240,10 +240,11 @@ function normalizeUrl(u, base) {
 /** Rewrites all relative url(...) using the given baseHref. */
 function rewriteRelativeUrls(cssText, baseHref) {
   if (!cssText) return cssText
+  // A quoted address may hold a `)`, so it ends at its quote, not at the first bracket.
   return cssText.replace(
-    /url\(\s*(['"]?)([^)'"]+)\1\s*\)/g,
-    (m, q, u) => {
-      const src = (u || '').trim()
+    /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)'"]+))\s*\)/g,
+    (m, double, single, bare) => {
+      const src = (double ?? single ?? bare ?? '').trim()
       if (!src || /^data:|^blob:|^https?:|^file:|^about:/i.test(src)) return m
       return `url("${normalizeUrl(src, baseHref)}")`
     }
@@ -251,7 +252,9 @@ function rewriteRelativeUrls(cssText, baseHref) {
 }
 
 // Supports both @import url("...") and @import "..."
-const IMPORT_ANY_RE = /@import\s+(?:url\(\s*(['"]?)([^)"']+)\1\s*\)|(['"])([^"']+)\3)([^;]*);/g
+const IMPORT_ANY_RE = /@import\s+(?:url\(\s*(?:"([^"]+)"|'([^']+)'|([^)"']+))\s*\)|"([^"]+)"|'([^']+)')([^;]*);/g
+/** The address an IMPORT_ANY_RE match names, whichever way it was written. */
+const importedUrl = (m) => (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? '').trim()
 
 const MAX_IMPORT_DEPTH = 4
 
@@ -288,7 +291,7 @@ async function inlineImportsAndRewrite(cssText, ownerHref, useProxy, debug, doma
       out += text.slice(last, m.index)
       last = importRe.lastIndex
 
-      const rawUrl = (m[2] || m[4] || '').trim()
+      const rawUrl = importedUrl(m)
       const absUrl = normalizeUrl(rawUrl, baseHref)
       if (excludedFontURL(absUrl, domains)) continue
 
@@ -323,7 +326,7 @@ async function inlineImportsAndRewrite(cssText, ownerHref, useProxy, debug, doma
 }
 
 /** Regexes local to embedCustomFonts */
-const URL_RE = /url\((["']?)([^"')]+)\1\)/g
+const URL_RE = /url\((?:"([^"]+)"|'([^']+)'|([^"')]+))\)/g
 const FACE_RE = /@font-face[^{}]*\{[^}]*\}/g
 
 /** One descriptor's value out of a raw @font-face block. The last declaration may have no
@@ -815,7 +818,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   const skipFace = (family, ranges, src, base) => {
     if (families?.has(family.toLowerCase()) || (subsets?.size && subsets.has(subsetFromRanges(ranges)))) return true
     if (domains?.length) for (const m of src.matchAll(URL_RE)) {
-      if (excludedFontURL(m[2].trim(), domains, base)) return true
+      if (excludedFontURL((m[1] ?? m[2] ?? m[3]).trim(), domains, base)) return true
     }
     return false
   }
@@ -826,7 +829,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   for (const styleTag of doc.querySelectorAll('style')) {
     const cssText = styleTag.textContent || ''
     for (const m of cssText.matchAll(IMPORT_ANY_RE)) {
-      const u = (m[2] || m[4] || '').trim()
+      const u = importedUrl(m)
       if (!u || isIconFontStylesheet(u, iconMatchers) || excludedFontURL(u, domains, doc.baseURI)) continue
       const hasLink = !!doc.querySelector(`link[rel="stylesheet"][href="${u}"]`)
       if (!hasLink) importUrls.push(u)
