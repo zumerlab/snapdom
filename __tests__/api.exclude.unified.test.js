@@ -5,6 +5,7 @@ import { snapdom } from '../src/api/snapdom.js'
 import { contextExport } from '../packages/plugins/context-export.js'
 import { agentMap } from '../packages/plugins/agent-map.js'
 import { htmlExport } from '../packages/plugins/html-export.js'
+import { mount, unmount, paint, isRed } from './helpers/paint.js'
 
 function page() {
   const host = document.createElement('div')
@@ -334,6 +335,45 @@ describe('unified exclude', () => {
       expect((await result.toCanvas()).height).toBeGreaterThanOrEqual(greenY + 20)
       expect(await greenTop(host, opts)).toBe(greenY)
       expect(host.outerHTML).toBe(original)
+    })
+  })
+
+  describe('a hidden box holds its place', () => {
+    const top = async (html, opts) => (await paint(mount(html).firstChild, { exclude: '.x', ...opts })).box(isRed)
+    const RED_ROW = '<b style="display:block;height:20px;background:red"></b>'
+    afterEach(unmount)
+
+    it('with its margins', async () => {
+      expect(await top(`<div style="display:flow-root"><p class="x" style="margin:30px 0;height:10px"></p>${RED_ROW}</div>`)).toEqual([0, 70, 400, 90])
+    })
+
+    it('with the margins of its content that collapse out of it', async () => {
+      expect(await top(`<div style="display:flow-root">${RED_ROW}<div class="x"><p style="margin:25px 0;height:10px"></p></div>${RED_ROW}</div>`)).toEqual([0, 0, 400, 100])
+      expect(await top(`<div style="display:flow-root"><div class="x"><p style="margin:25px 0;height:10px"></p></div>${RED_ROW}</div>`)).toEqual([0, 60, 400, 80])
+    })
+
+    it('and none of those that collapse out of the captured element', async () => {
+      const html = `<div><div class="x"><p style="margin:25px 0;height:10px"></p></div>${RED_ROW}</div>`
+      const { height, box } = await paint(mount(html).firstChild, { exclude: '.x' })
+      expect([height, box(isRed)]).toEqual([55, [0, 35, 400, 55]])
+    })
+
+    it('pushed to the end of a flex row by an auto margin', async () => {
+      const box = 'width:20px;height:20px;'
+      expect(await top(`<div style="width:300px;display:flex"><b style="${box}"></b><i class="x" style="${box}margin-left:auto"></i><b style="${box}background:red"></b></div>`)).toEqual([280, 0, 300, 20])
+    })
+
+    it('in the grid area it was given', async () => {
+      const cell = 'height:20px;'
+      expect(await top(`<div style="display:grid;grid-template-columns:100px 100px;width:200px"><i class="x" style="${cell}grid-area:1/2"></i><b style="${cell}background:red"></b></div>`)).toEqual([0, 0, 100, 20])
+    })
+
+    it('in a recapture after an edit beside it', async () => {
+      const host = mount('<div style="display:flow-root"><section><div class="x"><p style="margin:25px 0;height:10px"></p></div><b style="display:block;height:20px">a</b></section></div>').firstChild
+      const opts = { exclude: '.x', burst: true }
+      await paint(host, opts)
+      host.querySelector('b').style.background = 'red'
+      expect((await paint(host, opts)).box(isRed)).toEqual([0, 60, 400, 80])
     })
   })
 })

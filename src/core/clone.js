@@ -30,6 +30,7 @@ import {
   createCheckboxRadioReplacement,
   createRangeReplacement
 } from '../utils/clone.helpers.js'
+import { edgeMargin } from '../utils/capture.helpers.js'
 import { isFirefox, isSafari, nextFrame } from '../utils/browser.js'
 import { cloneTextWithSelection, inlineTextFieldSelection } from '../modules/selection.js'
 import { isInternalNode } from '../utils/ownership.js'
@@ -142,13 +143,26 @@ function copySvgGeometry(node, clone, cs, list) {
   }
 }
 
+/** What places a box among its siblings besides its size and margins, as cssText. */
+function placementCss(cs) {
+  let css = ''
+  if (cs.verticalAlign !== 'baseline') css += `vertical-align:${cs.verticalAlign};`
+  if (cs.order !== '0') css += `order:${cs.order};`
+  if (cs.alignSelf !== 'auto') css += `align-self:${cs.alignSelf};`
+  if (cs.justifySelf !== 'auto') css += `justify-self:${cs.justifySelf};`
+  const area = `${cs.gridRowStart} / ${cs.gridColumnStart} / ${cs.gridRowEnd} / ${cs.gridColumnEnd}`
+  if (area !== 'auto / auto / auto / auto') css += `grid-area:${area};`
+  return css
+}
+
 /**
  * Build a hidden spacer matching a node's unscaled box, for exclude/filter in 'hide' mode.
  * Reads getBoundingClientRect at most once.
  * @param {Element} node
+ * @param {import('./session.js').ClonePass} sessionCache - lists the spacer in `spacers`
  * @returns {HTMLDivElement|null}
  */
-function makeHideSpacer(node) {
+function makeHideSpacer(node, sessionCache) {
   // A display:none node occupies nothing, so ANY spacer shifts the layout, and an inline-block
   // spacer for a block adds a line box. `exclude` selectors often match hidden elements too.
   const style = getStyle(node)
@@ -193,10 +207,13 @@ function makeHideSpacer(node) {
     h ??= fallbackH
   }
   const spacer = document.createElement('div')
-  // A float keeps its side and its margins, or the spacer becomes a block above the content
-  // that flowed beside it (#571).
-  const float = style.float === 'none' ? '' : `float:${style.float};clear:${style.clear};margin:${style.margin};`
-  spacer.style.cssText = `display:${display === 'inline' ? 'inline-block' : display};box-sizing:border-box;width:${w}px;height:${h}px;visibility:hidden;${float}`
+  // A float keeps its side, or the spacer becomes a block above the content that flowed beside
+  // it (#571). Every box keeps its margins, or what follows moves up by them.
+  const float = style.float === 'none' ? '' : `float:${style.float};clear:${style.clear};`
+  const [top, bottom] = display === 'inline' ? [0, 0] : [edgeMargin(node, 'top'), edgeMargin(node, 'bottom')]
+  spacer.style.cssText = `display:${display === 'inline' ? 'inline-block' : display};box-sizing:border-box;width:${w}px;height:${h}px;` +
+    `margin:${top}px ${style.marginRight} ${bottom}px ${style.marginLeft};visibility:hidden;${float}${placementCss(style)}`
+  ;(sessionCache.spacers ||= new Map()).set(node, spacer)
   return spacer
 }
 
@@ -682,13 +699,7 @@ function plainHuskCss(node) {
   if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') css += `overflow:${cs.overflowX} ${cs.overflowY};`
   if (cs.contain !== 'none') css += `contain:${cs.contain};`
   if (cs.columnCount !== 'auto' || cs.columnWidth !== 'auto') css += `columns:${cs.columnWidth} ${cs.columnCount};`
-  if (cs.verticalAlign !== 'baseline') css += `vertical-align:${cs.verticalAlign};`
-  if (cs.order !== '0') css += `order:${cs.order};`
-  if (cs.alignSelf !== 'auto') css += `align-self:${cs.alignSelf};`
-  if (cs.justifySelf !== 'auto') css += `justify-self:${cs.justifySelf};`
-  const area = `${cs.gridRowStart} / ${cs.gridColumnStart} / ${cs.gridRowEnd} / ${cs.gridColumnEnd}`
-  if (area !== 'auto / auto / auto / auto') css += `grid-area:${area};`
-  return css
+  return css + placementCss(cs)
 }
 
 /**
@@ -826,7 +837,7 @@ export async function deepClone(node, sessionCache, options) {
   }
   if (node.getAttribute('data-capture') === 'exclude') {
     if (options.excludeMode === 'hide') {
-      return makeHideSpacer(node)
+      return makeHideSpacer(node, sessionCache)
     } else if (options.excludeMode === 'remove') {
       return null
     }
@@ -836,7 +847,7 @@ export async function deepClone(node, sessionCache, options) {
       try {
         if (node.matches?.(selector)) {
           if (options.excludeMode === 'hide') {
-            return makeHideSpacer(node)
+            return makeHideSpacer(node, sessionCache)
           } else if (options.excludeMode === 'remove') {
             return null
           }
@@ -852,7 +863,7 @@ export async function deepClone(node, sessionCache, options) {
       try {
         if (pred(node)) {
           if (options.excludeMode === 'remove') return null
-          return makeHideSpacer(node)
+          return makeHideSpacer(node, sessionCache)
         }
       } catch (err) {
         debugWarn(options, 'Your exclude function threw; the element was kept.', err)
@@ -864,7 +875,7 @@ export async function deepClone(node, sessionCache, options) {
   if (typeof options.filter === 'function') {
     try {
       if (!options.filter(node)) {
-        if (options.filterMode === 'hide') return makeHideSpacer(node)
+        if (options.filterMode === 'hide') return makeHideSpacer(node, sessionCache)
         if (options.filterMode === 'remove') return null
       }
     } catch (err) {

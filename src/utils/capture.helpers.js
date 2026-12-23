@@ -670,6 +670,42 @@ function firstInFlowBlockChild(el, side) {
   return undefined
 }
 
+/** The blocks inside `el` whose margins collapse out through its `side` edge, outermost first:
+ *  while the edge is open (no border, no padding, no block formatting context), its first or
+ *  last in-flow block, and so on inside that one. */
+function* collapseChain(el, side) {
+  const Side = side === 'top' ? 'Top' : 'Bottom'
+  for (let src = el; src;) {
+    const cs = getComputedStyle(src)
+    if (establishesBFC(cs) || parseFloat(cs[`border${Side}Width`]) > 0 || parseFloat(cs[`padding${Side}`]) > 0) return
+    src = firstInFlowBlockChild(src, side)
+    if (src) yield src
+  }
+}
+
+/**
+ * The margin a block shows its siblings at one edge: its own, joined by those that collapse out
+ * of it, so an empty stand-in can hold the same gap.
+ * Pinned by `__tests__/api.exclude.unified.test.js`.
+ * @param {Element} el
+ * @param {'top'|'bottom'} side
+ * @returns {number} px
+ */
+export function edgeMargin(el, side) {
+  let most = 0, least = 0
+  const add = (n) => {
+    const m = parseFloat(getComputedStyle(n)[side === 'top' ? 'marginTop' : 'marginBottom']) || 0
+    most = Math.max(most, m)
+    least = Math.min(least, m)
+  }
+  add(el)
+  // A flex or grid item keeps the margins of its content inside.
+  if (!/flex|grid/.test(el.parentElement ? getComputedStyle(el.parentElement).display : '')) {
+    for (const n of collapseChain(el, side)) add(n)
+  }
+  return most + least
+}
+
 /**
  * #426: margins that collapse *through* the root's edge lie outside its border box, but the
  * clone (inside an `all:initial` wrapper) keeps them and clips the far edge, so the chain from
@@ -684,7 +720,8 @@ function firstInFlowBlockChild(el, side) {
  * @param {Element} originalEl
  * @param {HTMLElement|null} cloneRoot - null lists without writing
  * @param {Map<Node, Node>} [nodeMap] - clone to original
- * @param {Map<Element, Element>|null} [standIns] - culled original to its husk
+ * @param {Map<Element, Element>|null} [standIns] - culled original to its husk, excluded one
+ *   to its spacer
  * @returns {Array<Element|null>}
  */
 export function neutralizeRootMarginCollapse(originalEl, cloneRoot, nodeMap, standIns = null) {
@@ -706,34 +743,20 @@ export function neutralizeRootMarginCollapse(originalEl, cloneRoot, nodeMap, sta
   for (const side of /** @type {const} */ (['top', 'bottom'])) {
     const Side = side === 'top' ? 'Top' : 'Bottom'
     if (side === 'bottom') zeroed.push(null)
-    // Edge must be "open": no border or padding separating root from child.
-    if ((parseFloat(rootCS[`border${Side}Width`]) || 0) > 0) continue
-    if ((parseFloat(rootCS[`padding${Side}`]) || 0) > 0) continue
-
-    let src = originalEl
     let cln = cloneRoot
-    // Walk the chain of first/last in-flow block children whose margins all
-    // collapse together through the root edge.
-    while (src) {
-      const childSrc = firstInFlowBlockChild(src, side)
-      if (!childSrc) break
+    for (const childSrc of collapseChain(originalEl, side)) {
       // By nodeMap, not child index, which misaligns once `exclude`/`filter` drop nodes. A clip
       // husk comes from `standIns`: without it a culled first child kept its margin and moved
-      // the whole window down (#549).
+      // the whole window down (#549). A spacer also holds the margins of what it stands for
+      // (edgeMargin), so it answers for the rest of the chain.
       const childCln = !cln ? null : nodeMap
-        ? Array.from(cln.children).find((c) => nodeMap.get(c) === childSrc) || standIns?.get(childSrc) || null
-        : cln.children[Array.from(src.children).indexOf(childSrc)] || null
-      const childCS = getComputedStyle(childSrc)
-      const m = parseFloat(childCS[`margin${Side}`]) || 0
-      if (m > 0) {
+        ? Array.from(cln.children).find((c) => nodeMap.get(c) === childSrc) || standIns?.get(childSrc) ||
+          (standIns?.get(childSrc.parentElement) === cln ? cln : null)
+        : cln.children[Array.from(childSrc.parentElement.children).indexOf(childSrc)] || null
+      if (parseFloat(getComputedStyle(childSrc)[`margin${Side}`]) > 0) {
         zeroed.push(childSrc)
         if (childCln?.style) childCln.style[`margin${Side}`] = '0px'
       }
-      // Collapse continues into this child only if its matching edge is also open.
-      if (establishesBFC(childCS)) break
-      if ((parseFloat(childCS[`border${Side}Width`]) || 0) > 0) break
-      if ((parseFloat(childCS[`padding${Side}`]) || 0) > 0) break
-      src = childSrc
       cln = childCln
     }
   }

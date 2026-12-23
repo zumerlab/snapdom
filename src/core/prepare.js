@@ -227,8 +227,10 @@ export async function prepareClone(element, options = {}, session = createCaptur
   try {
     clone = await deepClone(element, sessionCache, options)
     if ('resolveNodeError' in sessionCache) throw sessionCache.resolveNodeError
+    if (!clone) throw new Error('[snapdom] Nothing to capture: `exclude`, `filter` or a plugin left the captured element out.')
     // Inside the try, ahead of the undo, so the husks measure the layout the cull read.
     standIns = finishClipHusks(clone, sessionCache.clip, (node, husk) => inlineAllStyles(node, husk, sessionCache, options))
+    if (sessionCache.spacers) standIns = new Map([...standIns || [], ...sessionCache.spacers])
   } catch (e) {
     debugWarn(sessionCache, 'Capture failed while copying the element.', e)
     throw e

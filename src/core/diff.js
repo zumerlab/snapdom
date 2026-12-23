@@ -309,6 +309,8 @@ async function diffCapture(element, state, context, animated) {
     // New scoped ::marker/::first-line rules cannot be spliced into the retained prefix CSS
     // byte-faithfully.
     if (sessionCache.pseudoCSS) return null
+    // An excluded box whose margins collapse through the root's edge: its spacer needs the zero.
+    if (sessionCache.spacers && [...sessionCache.spacers.keys()].some((s) => zeroed.some((n) => s.contains(n)))) return null
     // The first placeholder input needs PLACEHOLDER_RULE, absent from the retained prefix.
     if (sessionCache.usesPlaceholder && !R.classPrefixCSS?.includes('[data-sd-ph]')) return null
     await drawDecodedImages(sub, context, delta, { session: frame, rootTransform: R.rootTransform2D })

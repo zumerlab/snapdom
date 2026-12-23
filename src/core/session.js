@@ -112,6 +112,9 @@ export function createCaptureSession(options = {}, retained = null) {
  * @property {{rect: DOMRect, root: Element, husks?: object[], filterReach?: WeakMap<Element, object>, inkReach?: WeakMap<Element, object>}|null} clip
  * @property {object|null} selection
  *
+ * @property {Map<Element, Element>|null} spacers - excluded source to the box that holds its
+ *   place, for the root margin pass; written by deepClone
+ *
  * Shadow DOM (#558), written and read by deepClone.
  * @property {WeakMap<ShadowRoot, string>|null} shadowScopes
  * @property {WeakMap<ShadowRoot, boolean>|null} shadowShare - roots whose CSS cannot split
@@ -166,6 +169,7 @@ export function createClonePass(run, options, nodeMap) {
     slicer: run.slicer,
     clip: null,
     selection: null,
+    spacers: null,
     shadowScopes: null,
     shadowShare: null,
     shadowSheets: null,
