@@ -96,8 +96,8 @@
   promise for the first full frame), <code>stats</code>, <code>refresh()</code> and <code>stop()</code>.
   Mount the canvas outside the source element. The same canvas receives every repaint.</p>
   <p>Using Stream 1.1.0 with exclusions? Set <code>patches: false</code> to prevent a changed child
-  inside an excluded block from reappearing. The fixes, <code>refresh()</code> and
-  <code>onError</code> described here are in the local development build.</p>
+  inside an excluded block from reappearing. That fix, <code>refresh()</code> and
+  <code>onError</code> need Stream 1.2.0 or newer.</p>
 
   <pre><code>import { stream } from '@zumer/snapdom-stream'
 

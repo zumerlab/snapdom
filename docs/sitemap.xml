@@ -2,7 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://snapdom.dev/</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-19</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/blog/</loc>
@@ -86,7 +86,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/docs/options/</loc>
-    <lastmod>2026-12-06</lastmod>
+    <lastmod>2026-12-18</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/docs/plugins/</loc>
@@ -210,7 +210,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/labs/ascii-mirror/</loc>
-    <lastmod>2026-11-10</lastmod>
+    <lastmod>2026-12-19</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/labs/capture-stages/</loc>
@@ -218,7 +218,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/labs/html-in-canvas/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-19</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/labs/into-the-dock/</loc>
@@ -270,7 +270,7 @@
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/ascii-export/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/color-tint/</loc>
@@ -286,11 +286,11 @@
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/gif-export/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/html-export/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/jxl/</loc>
@@ -298,23 +298,23 @@
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/pdf/</loc>
-    <lastmod>2026-12-14</lastmod>
+    <lastmod>2026-12-22</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/redact-inputs/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/replace-text/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/stream/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/timestamp-overlay/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/vector/</loc>
@@ -322,11 +322,11 @@
   </url>
   <url>
     <loc>https://snapdom.dev/plugins/video-export/</loc>
-    <lastmod>2026-11-09</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/showcase/</loc>
-    <lastmod>2026-11-17</lastmod>
+    <lastmod>2026-12-19</lastmod>
   </url>
   <url>
     <loc>https://snapdom.dev/snapstudio/</loc>

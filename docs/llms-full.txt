@@ -228,7 +228,7 @@ Export methods accept relevant overrides, such as size, background and quality. 
 | `scale: number` | `1` | Output multiplier when neither width nor height is set |
 | `dpr: number` | `devicePixelRatio` | Raster density |
 | `width`, `height`: number | unset | Absolute output dimensions; win over scale |
-| `backgroundColor: string or null` | transparent | JPEG/WebP default to white |
+| `backgroundColor: string or null` | transparent | JPEG/WebP default to white; SVG output does not take it |
 | `quality: number` | `0.92` | JPEG/WebP encoding quality from 0 to 1 |
 | `format` | `'png'` | Format-selecting exports; `toBlob()` has the engine-dependent default described above |
 | `type` | unset | Deprecated alias for format; accepted values are svg, png, jpg, jpeg, webp |
@@ -238,7 +238,7 @@ Export methods accept relevant overrides, such as size, background and quality. 
 | `iconFonts` | `[]` | Additional icon-family string/RegExp matchers, or an array of them |
 | `excludeFonts: ExcludeFonts` | unset | Skip non-icon fonts by family, domain or subset |
 | `fontStylesheetDomains: string[]` | `[]` | Additional domains allowed for cross-origin font CSS fetching |
-| `useProxy: string` | `''` | CORS proxy prefix used as a resource fallback |
+| `useProxy: string` | `''` | CORS proxy prefix; every cross-origin resource is requested through it, none directly |
 | `exclude` | `[]` | Selector, synchronous true-to-exclude predicate, or a mixed array; any matching rule excludes |
 | `excludeMode` | `'hide'` | Hide keeps layout via an invisible spacer; remove drops the node |
 | `filter` | unset | Synchronous inclusion predicate; truthy keeps a node, falsy filters it out; can be used with exclude |
@@ -385,7 +385,7 @@ For global registration, use `snapdom.plugins(plugin, ...)`. Definitions may be 
 
 ### Official plugin exports
 
-Stream `refresh()` and `onError`, plus GIF and video cancellation via `signal`, require the development builds. With Stream 1.1.0, use `patches: false` for content with exclusions.
+Stream `refresh()` and `onError` need `@zumer/snapdom-stream` 1.2.0 or newer, and GIF and video cancellation through `signal` needs `@zumer/snapdom-plugins` 6.1.0 or newer. With Stream 1.1.0, use `patches: false` for content with exclusions.
 
 | Factory | Output or effect | Selected options/defaults |
 | --- | --- | --- |
@@ -459,7 +459,7 @@ const outline = await capture.toContext();
 const tree = await capture.toContext({ format: 'json' });
 ```
 
-HTML output contains the captured markup, styles and assets. It preserves source event-handler attributes; treat it as untrusted when serving it. It is not a sanitizer. `toHtml({ download: true })` also downloads; a string value for `download` supplies the filename.
+HTML output contains the captured markup, styles and assets. It drops inline event handlers and script URLs, but it is not a sanitizer; treat it as untrusted when serving it. `toHtml({ download: true })` also downloads; a string value for `download` supplies the filename.
 
 Context JSON has `{ root, truncated, nodes }`. Each node may contain `tag`, `id`, `class`, `box`, `text`, `state` and nested `children`. Text and node caps can truncate output. It describes the captured tree; it does not provide interaction commands.
 
@@ -509,7 +509,7 @@ const video = await capture.toMp4();
 console.log(video.type); // Actual MP4 or WebM container
 ```
 
-Recording starts at export time and captures the live element repeatedly, including its first frame. Capture policies such as exclusions continue to apply. An explicit `frames` count overrides `duration`; scale inherits the original capture unless supplied. The video plugin needs `MediaRecorder` and canvas `captureStream()`, and falls back to WebM when MP4 is unavailable. Check `blob.type` when naming or serving the result. Either recording export accepts `download: true` or a filename string. In the development build, pass `signal: controller.signal` from an AbortController to cancel either recording.
+Recording starts at export time and captures the live element repeatedly, including its first frame. Capture policies such as exclusions continue to apply. An explicit `frames` count overrides `duration`; scale inherits the original capture unless supplied. The video plugin needs `MediaRecorder` and canvas `captureStream()`, and falls back to WebM when MP4 is unavailable. Check `blob.type` when naming or serving the result. Either recording export accepts `download: true` or a filename string. Pass `signal: controller.signal` from an AbortController to cancel either recording.
 
 ### Plugin lifecycle
 
@@ -666,7 +666,7 @@ console.log(capture.warnings);
 
 These exports reuse the captured state. Store or deliver each artifact using its actual return type; PDF and PNG here are Blobs, HTML is a string and context is an object. This recipe returns artifacts without initiating a download. Use `toPdf({ download: 'report.pdf' })` or core `download()` when downloading is part of the requested workflow.
 
-Redact source content before capture, rather than painting a cover over pixels: selectable PDF text and structured exports can otherwise retain it. HTML export preserves event-handler attributes, so treat it as untrusted when serving it. It preserves a captured representation, not JavaScript listeners, application execution or a complete runnable app.
+Redact source content before capture, rather than painting a cover over pixels: selectable PDF text and structured exports can otherwise retain it. HTML export drops inline event handlers and script URLs but is not a sanitizer, so treat it as untrusted when serving it. It preserves a captured representation, not JavaScript listeners, application execution or a complete runnable app.
 
 ### Export editable artwork on a user action
 

@@ -33,7 +33,7 @@ A 300 px wide element gives a 300 px image with `dpr: 1`, 600 px with `dpr: 2` o
 | `format` | `'png'` | Used by `toBlob()` and `download()`: `'png'`, `'jpg'` / `'jpeg'`, `'webp'`, `'svg'`. `toBlob()` gives SVG unless a format was named on the capture or on the call. `toPng()`, `toJpg()` and `toWebp()` pick their own |
 | `type` | unset | Deprecated alias of `format` |
 | `quality` | `0.92` | JPG and WebP, 0 to 1 |
-| `backgroundColor` | `null`; `'#ffffff'` for JPG and WebP | Any CSS color |
+| `backgroundColor` | `null`; `'#ffffff'` for JPG and WebP | Any CSS color. SVG output does not take it |
 | `filename` | `'snapDOM'` | For `download()`. The extension is added from the format when missing (`'card'` with `jpg` saves `card.jpeg`) |
 | `canvas` | unset | An existing `<canvas>` to draw into, instead of a new one per export |
 
@@ -102,7 +102,7 @@ Repeat captures of an unchanged element are served from memory automatically, an
 | Option | Default | Notes |
 | --- | --- | --- |
 | `cache` | `'soft'` | Resource and style caches. `'disabled'` or `false` empties and bypasses them; a debugging switch, not a tuning one |
-| `invalidate` | `false` | One fresh capture after a change the browser reports to nobody, mainly stylesheet edits through CSSOM (`sheet.insertRule()`, `rule.style.color = ...`) |
+| `invalidate` | `false` | One fresh capture after a change the browser reports to nobody, mainly stylesheet edits through CSSOM (`sheet.insertRule()`, `rule.style.color = ...`) or an image file replaced at the same address |
 | `fast` | `true` | `true` clones in one task. `false` yields to the page about every frame during a long capture, so it keeps painting and taking input. `'auto'` is experimental |
 
 A function passed as `filter`, `exclude`, `excludeStyleProps` or `fallbackURL` runs again on every new capture, so it can read current application state.

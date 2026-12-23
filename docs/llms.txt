@@ -116,7 +116,7 @@ With `engine: 'svg'`, `url` and synchronous `result.toRaw()` return the serializ
 - `scale`: output multiplier, default `1`; applies when neither dimension is set.
 - `dpr`: raster density, default `devicePixelRatio`. `download()` always uses DPR 1; use `scale` for a sharper downloaded file.
 - `embedFonts`: `'auto'` by default; embeds used webfonts and skips system-font-only captures. `true` forces discovery, `false` skips text-font embedding. Icon glyphs have a separate raster path.
-- `backgroundColor`: transparent by default; JPEG and WebP exports default to white.
+- `backgroundColor`: transparent by default; JPEG and WebP exports default to white. SVG output does not take it.
 - `quality`: JPEG/WebP quality, default `0.92`.
 - `format`: canonical format field. The normal default is PNG; `toBlob()` has the engine-dependent default above. `type` is a deprecated alias.
 - `engine`: `'svg'` (default) or `'html-in-canvas'` (Chrome 157+; SVG fallback elsewhere, see above).
@@ -124,7 +124,7 @@ With `engine: 'svg'`, `url` and synchronous `result.toRaw()` return the serializ
 - `filter`: independent inclusion predicate; true keeps a node, false filters it out. `filterMode` independently selects `'hide'` (default) or `'remove'`. It can be used with `exclude` in the same capture.
 - `clip`: `'viewport'` or a rectangle in page coordinates; prunes outside subtrees before capture work. Export-level canvas `crop` uses capture viewBox coordinates instead.
 - `cache`: `'soft'` by default. `'disabled'`/`false` clears and bypasses persistent resource/style caches; automatic repeat memoization is separate.
-- `invalidate: true`: forces a fresh capture and clears style snapshots after changes without observable browser signals, such as direct CSSOM edits.
+- `invalidate: true`: forces a fresh capture and clears style snapshots after changes without observable browser signals, such as direct CSSOM edits. Images are read again, so a file replaced at the same address shows its new content.
 - `plugins`: per-capture plugins, overriding global definitions with the same name.
 
 Eligible unchanged captures reuse a memo from the first successful capture. Observed mutations invalidate it; supported changes can use differential recapture. Frame-driven canvas, video and iframe trees capture fresh. `snapdom.preCapture()` learns which control triggers which capture, then prefetches on later pointer/focus intent. It takes no arguments and does no polling.
@@ -157,7 +157,7 @@ await snapdom(element, {
 
 ## Official plugins
 
-Stream `refresh()` and `onError`, plus GIF and video cancellation via `signal`, require the development builds. With Stream 1.1.0, use `patches: false` for content with exclusions.
+Stream `refresh()` and `onError` need `@zumer/snapdom-stream` 1.2.0 or newer, and GIF and video cancellation through `signal` needs `@zumer/snapdom-plugins` 6.1.0 or newer. With Stream 1.1.0, use `patches: false` for content with exclusions.
 
 Import factories from their packages and pass instances through `plugins`. The toolbox is `@zumer/snapdom-plugins` 6.x; PDF, Vector and Stream are packages of their own: `@zumer/snapdom-pdf`, `@zumer/snapdom-vector` and `@zumer/snapdom-stream`. Within SnapDOM 3.x, the toolbox needs 3.9.0 or newer, PDF and Vector need 3.8.3, and Stream needs 3.4.0. Every official plugin is MIT and has its own page under https://snapdom.dev/plugins/: landing pages for PDF, Vector and Stream, and one page per toolbox plugin with options and a live demo.
 
@@ -177,7 +177,7 @@ Import factories from their packages and pass instances through `plugins`. The t
 - `gifExport({ fps?, duration?, signal? })`: `toGif()` records new frames into a Blob. Pass an AbortSignal as `signal` to cancel. Page: https://snapdom.dev/plugins/gif-export/
 - `videoExport({ fps?, duration?, signal? })`: `toMp4()` records through MediaRecorder, with WebM fallback; inspect `blob.type`. Page: https://snapdom.dev/plugins/video-export/
 
-HTML export preserves source markup, including event-handler attributes; treat it as untrusted when serving it. Context and maps describe captured elements; they do not navigate, click or verify actions.
+HTML export drops inline event handlers and script URLs, but it is not a sanitizer; treat it as untrusted when serving it. Context and maps describe captured elements; they do not navigate, click or verify actions.
 
 Redaction leaves the live page unchanged. `selector` selects inputs/textareas only; use `blocks: '.private-panel'` for whole subtrees. Blocks honor `excludeMode` (hide by default). `attributes: [{ selector: '[data-token]', names: ['data-token'] }]` removes exact named attributes and their semantic projections. HTML, agent maps and context apply these rules regardless of official plugin order. Attribute removal does not erase copies in visible text, CSS content or pixels. Custom masks and nonempty selector/block/attribute rules disable repeat memoization; block/attribute rules also force the experimental native engine to fall back to SVG. See https://snapdom.dev/docs/plugins/#redaction for examples and limits.
 

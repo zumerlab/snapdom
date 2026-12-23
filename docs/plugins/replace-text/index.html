@@ -57,7 +57,7 @@ const result = await snapdom(el, {
   plugins: [replaceText({
     replacements: [
       { find: &#x27;DRAFT&#x27;, replace: &#x27;APPROVED&#x27; },
-      { find: /\d{4}-\d{2}-\d{2}/, replace: &#x27;[REDACTED]&#x27; }
+      { find: /\d{4}-\d{2}-\d{2}/g, replace: &#x27;[REDACTED]&#x27; }
     ]
   })]
 });

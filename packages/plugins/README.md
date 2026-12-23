@@ -105,7 +105,7 @@ snapdom(el, {
   plugins: [replaceText({
     replacements: [
       { find: 'DRAFT', replace: 'APPROVED' },
-      { find: /\d{4}-\d{2}-\d{2}/, replace: '[REDACTED]' }
+      { find: /\d{4}-\d{2}-\d{2}/g, replace: '[REDACTED]' }
     ]
   })]
 });
@@ -524,7 +524,7 @@ recording does. MediaRecorder uses a real-time clock, so slow captures can stret
 
 ### Cancel a GIF or video
 
-In the development build, pass an `AbortSignal` to the factory or to one export. Cancellation interrupts a wait
+Pass an `AbortSignal` to the factory or to one export. Cancellation interrupts a wait
 between frames. An in-flight capture can finish before the export rejects with
 `signal.reason`. Other exports on the result remain available.
 

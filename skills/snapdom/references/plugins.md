@@ -92,7 +92,7 @@ copyButton.addEventListener('click', () => result.toFigma());
 
 ## Stream: `@zumer/snapdom-stream`
 
-Stream `refresh()` and `onError`, plus GIF and video cancellation via `signal`, require the development builds. With Stream 1.1.0, use `patches: false` for content with exclusions.
+Stream `refresh()` and `onError` need `@zumer/snapdom-stream` 1.2.0 or newer, and GIF and video cancellation through `signal` needs `@zumer/snapdom-plugins` 6.1.0 or newer. With Stream 1.1.0, use `patches: false` for content with exclusions.
 
 ```sh
 npm install @zumer/snapdom @zumer/snapdom-stream

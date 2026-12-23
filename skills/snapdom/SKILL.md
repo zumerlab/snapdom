@@ -26,7 +26,7 @@ npm install @zumer/snapdom
 import { snapdom } from '@zumer/snapdom';
 ```
 
-The package is an ES module. There is **no CommonJS build**: `require('@zumer/snapdom')` does not work. Without a bundler:
+The package is an ES module. There is **no CommonJS build**; use `import`. Without a bundler:
 
 ```html
 <!-- Script tag: sets window.snapdom -->
@@ -105,7 +105,7 @@ const result = await snapdom(card, {
 | `scale` | `1` | Multiplies the output size. Ignored when `width` or `height` is set |
 | `dpr` | `devicePixelRatio` | Pixel density of raster output. Output pixels = CSS size × `scale` × `dpr` |
 | `width`, `height` | unset | Output size in CSS pixels, before `dpr`. One of them keeps the aspect ratio. They win over `scale` |
-| `backgroundColor` | transparent; white for JPG/WebP | Fill behind the capture |
+| `backgroundColor` | transparent; white for JPG/WebP | Fill behind raster exports; SVG output does not take it |
 | `quality` | `0.92` | JPG/WebP quality, 0 to 1 |
 | `format` | `'png'` | For `toBlob()` and `download()`: `'png'`, `'jpg'`/`'jpeg'`, `'webp'`, `'svg'` |
 | `embedFonts` | `'auto'` | Embeds the web fonts the element uses; system-font captures skip the step. `true` forces it, `false` skips it |

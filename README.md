@@ -203,7 +203,7 @@ const result = await snapdom(card, {
 | `scale` / `dpr` | `1` / device pixel ratio | Output resolution |
 | `width` / `height` | Unset | Output dimensions |
 | `embedFonts` | `'auto'` | Embed the web fonts the capture uses |
-| `backgroundColor` | Transparent; white for JPG/WebP | Output background |
+| `backgroundColor` | Transparent; white for JPG/WebP | Background of raster exports; SVG output does not take it |
 | `exclude` | None | Selectors or predicates; `true` means exclude |
 | `excludeMode` | `'hide'` | Keep an invisible spacer, or use `'remove'` |
 | `filter` | None | Predicate; `true` keeps a node and `false` filters it out |
@@ -211,7 +211,7 @@ const result = await snapdom(card, {
 | `clip` | Unset | Capture the viewport or a page-coordinate rectangle |
 | `captureSelection` | `false` | Include the user's text selection |
 | `canvas` | Unset | Reuse an existing canvas |
-| `invalidate` | `false` | Refresh after changes such as programmatic CSSOM edits |
+| `invalidate` | `false` | Refresh after changes such as programmatic CSSOM edits or an image replaced at the same address |
 | `fast` | `true` | `false` keeps the page responsive during long captures |
 | `compress` | `true` | `false` embeds each image's source bytes instead of a copy resized to its displayed size |
 | `debug` | `false` | Log fallbacks and errors to the console; without it SnapDOM stays quiet and `result.warnings` reports them |

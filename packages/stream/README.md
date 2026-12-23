@@ -38,7 +38,7 @@ await live.ready;
 live.stop();
 ```
 
-> The fixes, `refresh()` and `onError` below are in the development build. For Stream 1.1.0 with exclusions, use `patches: false`.
+> `refresh()` and `onError` need 1.2.0 or newer. On 1.1.0, use `patches: false` for content with exclusions.
 
 ## How it works
 

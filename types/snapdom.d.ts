@@ -119,14 +119,14 @@ export interface SnapdomOptions {
   /** Target height of the export (keeps aspect if only one dimension is provided). */
   height?: number;
 
-  /** Background fallback color. Default: `"#ffffff"` for JPEG/WebP, `null` (transparent) otherwise. */
+  /** Background of the raster exports; SVG output does not take it. Default: `"#ffffff"` for JPEG/WebP, `null` (transparent) otherwise. */
   backgroundColor?: string | null;
   /** Quality for JPEG/WebP (0..1). Default 0.92. */
   quality?: number;
   /** Default for format-selecting exports; named helpers choose their own codec. Default "png". */
   format?: BlobType;
 
-  /** Cross-origin proxy prefix (used as a fallback when CORS blocks). */
+  /** Cross-origin proxy prefix. Every cross-origin resource is requested through it, none directly. */
   useProxy?: string;
 
   /** @deprecated Legacy alias kept synchronized with canonical `format`; either key is honored. */
@@ -174,6 +174,7 @@ export interface SnapdomOptions {
    * snapshots after application changes for which the browser exposes no signal, notably
    * programmatic CSSOM edits
    * (stylesheet.insertRule/deleteRule, cssRule.style.* on a rule rather than an element).
+   * Images are read again too, so a file replaced at the same address shows its new content.
    * Frame-driven canvas/video/iframe trees already capture fresh automatically.
    * The fresh stable result may become the new memo for later calls. Works with the engine's
    * automatic memoization — no other option required. Default false.
