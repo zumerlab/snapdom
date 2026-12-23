@@ -516,7 +516,7 @@ function bendsContent(el, acs) {
  * @param {CSSStyleDeclaration} acs
  * @param {CSSStyleDeclaration|null} parentCs
  */
-function formsStackingContext(acs, parentCs) {
+export function formsStackingContext(acs, parentCs) {
   const pos = acs.position
   if (pos === 'fixed' || pos === 'sticky' || pos === '-webkit-sticky') return true
   if (acs.zIndex !== 'auto' && (pos !== 'static' || /flex|grid/.test(parentCs?.display || ''))) return true

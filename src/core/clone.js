@@ -297,6 +297,30 @@ function inkReach(el, cs, clip) {
   return own + ancestorFilterReach(el.parentElement, clip)
 }
 
+/** How far a box is from the clip rect, zero or less when they touch. */
+export const gapTo = (rect, b) => Math.max(rect.left - b.right, b.left - rect.right, rect.top - b.bottom, b.top - rect.bottom)
+
+/** The box around a node and everything in it. Memoized in clip.extents, so when clips share
+ *  their reads the escape scan runs only near each window. */
+export function extentOf(node, clip) {
+  let e = clip.extents.get(node)
+  if (e) return e
+  let { left, top, right, bottom } = clipRect(node, clip)
+  if (right === left && bottom === top) {
+    left = top = Infinity
+    right = bottom = -Infinity
+  }
+  for (let child = node.firstElementChild; child; child = child.nextElementSibling) {
+    const k = extentOf(child, clip)
+    if (k.left < left) left = k.left
+    if (k.top < top) top = k.top
+    if (k.right > right) right = k.right
+    if (k.bottom > bottom) bottom = k.bottom
+  }
+  clip.extents.set(node, e = { left, top, right, bottom })
+  return e
+}
+
 /**
  * Whether a box's painting can reach the clip rect: inside it, or within its ink reach and
  * never beyond CLIP_CULL_MARGIN. Only boxes inside that band pay the style read.
@@ -306,10 +330,9 @@ function inkReach(el, cs, clip) {
  * @returns {boolean}
  */
 function reachesClip(el, b, clip) {
-  const rect = clip.rect
-  const gap = Math.max(rect.left - b.right, b.left - rect.right, rect.top - b.bottom, b.top - rect.bottom)
+  const gap = gapTo(clip.rect, b)
   if (gap <= 0) return true
-  if (gap > CLIP_CULL_MARGIN) return false
+  if (gap > (clip.margin ?? CLIP_CULL_MARGIN)) return false
   // The escape scan revisits a subtree once per ancestor level, so the reach is memoized.
   const memo = clip.inkReach ||= new WeakMap()
   let reach = memo.get(el)
@@ -323,11 +346,11 @@ function reachesClip(el, b, clip) {
  * over the same page, and without a shared set each one read the position of every box again:
  * 1,000 rows under 20 frosted panels read them 20 times (#576). The ink and filter reach memos
  * depend only on the clip root, so clips with the same root may share them too.
- * @returns {{boxes: WeakMap<Element, Object|null>, rects: WeakMap<Element, DOMRect>, fits: WeakMap<Element, Object>,
+ * @returns {{boxes: WeakMap<Element, Object|null>, rects: WeakMap<Element, DOMRect>, extents: WeakMap<Element, Object>, fits: WeakMap<Element, Object>,
  *   inkReach: WeakMap<Element, number>, filterReach: WeakMap<Element, number>}}
  */
 export function createClipReads() {
-  return { boxes: new WeakMap(), rects: new WeakMap(), fits: new WeakMap(), inkReach: new WeakMap(), filterReach: new WeakMap() }
+  return { boxes: new WeakMap(), rects: new WeakMap(), extents: new WeakMap(), fits: new WeakMap(), inkReach: new WeakMap(), filterReach: new WeakMap() }
 }
 
 /** The element's border box, from clip.rects when the clip shares its reads. */
@@ -347,7 +370,7 @@ export function clipRect(el, clip) {
  * @param {{boxes?: WeakMap<Element, Object|null>}} clip
  * @returns {{left:number,top:number,right:number,bottom:number}|null}
  */
-function cullBox(node, clip) {
+export function cullBox(node, clip) {
   let box = clip.boxes?.get(node)
   if (box !== undefined) return box
   box = null
@@ -386,6 +409,7 @@ export function isOutsideClip(node, clip) {
   if (node === clip.root) return false
   const box = cullBox(node, clip)
   if (!box || reachesClip(node, box, clip)) return false
+  if (clip.extents && gapTo(clip.rect, extentOf(node, clip)) > (clip.margin ?? CLIP_CULL_MARGIN)) return true
   // Escape scan: a descendant whose painted box reaches the window (gBCR reads only) vetoes
   // the cull; deeper levels then cull its siblings.
   const tw = (node.ownerDocument || document).createTreeWalker(node, NodeFilter.SHOW_ELEMENT)
@@ -463,7 +487,7 @@ const FOLD_PARENT_DISPLAY = /^(block|flow-root|list-item|inline-block)$/
 const FOLD_DISPLAY = /^(block|flow-root|flex|grid|table)$/
 
 /** Whether a parent stacks its children in one horizontal, single-column block flow. */
-function stacksBlocks(parent) {
+export function stacksBlocks(parent) {
   if (!parent) return false
   const ps = getStyle(parent)
   return FOLD_PARENT_DISPLAY.test(ps.display) && ps.writingMode === 'horizontal-tb' &&

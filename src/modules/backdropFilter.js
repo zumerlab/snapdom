@@ -1,21 +1,20 @@
 /**
  * Emulates backdrop-filter in the clone. Chromium's svg-as-image rasterizer drops it, or paints
  * it over a misplaced region when a filtered element sits in the backdrop (#457). So the effect
- * is pre-composed: a copy of what precedes the element in tree order, clipped to its box, under
+ * is pre-composed: a copy of what paints under the element, clipped to its box, under
  * `filter`, which the rasterizer supports. Runs after inlining, so the copy reuses resources.
  * @module backdropFilter
  */
 
 import { getStyle } from '../utils'
-import { clipRect, createClipReads, filterReach, finishClipHusks, isOutsideClip, makeClipHusk } from '../core/clone.js'
-import { neutralizeRootMarginCollapse } from '../utils/capture.helpers.js'
+import { clipRect, createClipReads, cullBox, extentOf, filterReach, finishClipHusks, gapTo, isOutsideClip, makeClipHusk, stacksBlocks } from '../core/clone.js'
+import { formsStackingContext, neutralizeRootMarginCollapse } from '../utils/capture.helpers.js'
 import { URL_PROPS } from './background.js'
 import { splitTopLevel } from './styleScan.js'
 
 /**
  * Pre-compose every backdrop-filter in the clone as a frost layer. Each target gets its own copy
- * of the clone, cut at the target in tree order and trimmed to what the filter can reach
- * (trimCopy). The capture root (its backdrop is outside the capture) and replaced elements are
+ * of the clone, left with what paints under it and the filter can reach (trimCopy). The capture root (its backdrop is outside the capture) and replaced elements are
  * skipped. Pinned by the frosted-vs-control pixel check in __tests__/core.capture.diff.test.js
  * and __tests__/audit.tier5.fidelity.test.js.
  * @param {Element} root - Original capture root (for viewport rects)
@@ -39,21 +38,17 @@ export function emulateBackdropFilters(root, clone, nodeMap = new Map()) {
   // Snapshot every backdrop copy from the pristine clone before any frost mutates it.
   // The live layout is untouched until the frost loop, so every copy shares one set of reads.
   const reads = createClipReads()
-  const jobs = targets.map((t, i) => {
+  const places = new WeakMap()
+  const jobs = targets.map((t) => {
     const copy = clone.cloneNode(true)
-    removeSelfAndFollowing(nodeAtPath(copy, t.path))
-    // Earlier bf elements survive inside this copy (they precede in tree order);
-    // kill their raw backdrop-filter so the rasterizer can't smear it (#457).
-    for (let j = 0; j < i; j++) {
-      const prev = nodeAtPath(copy, targets[j].path)
-      if (prev) {
-        prev.style.setProperty('backdrop-filter', 'none', 'important')
-        prev.style.setProperty('-webkit-backdrop-filter', 'none', 'important')
-      }
+    // The bf elements under this one stay in its copy: kill their raw backdrop-filter so the
+    // rasterizer can't smear it (#457).
+    for (const { path } of targets) {
+      const { style } = nodeAtPath(copy, path)
+      style.setProperty('backdrop-filter', 'none', 'important')
+      style.setProperty('-webkit-backdrop-filter', 'none', 'important')
     }
-    // After the cut, each level of the copy holds a prefix of the clone's children, so the
-    // two still walk in step by child index.
-    trimCopy(copy, clone, root, t.orig.getBoundingClientRect(), t.bf, nodeMap, reads)
+    trimCopy(copy, clone, root, t, nodeMap, reads, places)
     emptyCopiedStyles(copy)
     return { ...t, copy }
   })
@@ -250,42 +245,88 @@ function splitBoxShadow(value) {
 const PRUNE_MARGIN = 128
 
 /**
- * Trims a copy to what the frost can show. A subtree that paints nowhere within the filter's
- * reach of the frost box becomes a husk, as in clip mode (isOutsideClip, makeClipHusk,
- * finishClipHusks): it keeps only its box, so what stays does not move, and no image (img src,
- * background, mask or border image). Nodes kept but out of the payload margin lose their img
- * src and background-image.
- * @param {Element} copy - the cut copy of `clone`
+ * Trims a copy to what the frost can show. A subtree that paints above the frosted element, or
+ * nowhere within the filter's reach of its box, becomes a husk, as in clip mode (isOutsideClip,
+ * makeClipHusk, finishClipHusks): it keeps only its box, so what stays does not move, and no
+ * image (img src, background, mask or border image). Nodes kept but out of the payload margin
+ * lose their img src and background-image.
+ *
+ * What comes after the element in the tree stays when it lies under it: a sticky header or a
+ * fixed bar is often written before the content it blurs, and its frost came out empty. The
+ * rest is cut off where nothing moves without it. In a flex row or a line of text it is not,
+ * or the glass cards of a row drew each other's frost at the wrong place.
+ * Pinned by __tests__/module.backdropFilter.stacking.test.js.
+ * @param {Element} copy - a copy of `clone`, child for child
  * @param {Element} clone
  * @param {Element} root - the capture root
- * @param {DOMRect} rect - the frosted element's box
- * @param {string} bf - its computed backdrop-filter
+ * @param {{orig: Element, bf: string, path: number[]}} target - the frosted element
  * @param {Map<Node, Node>} nodeMap
  * @param {ReturnType<typeof createClipReads>} reads - the live layout reads every copy shares
+ * @param {WeakMap<Element, ReturnType<typeof placeOf>>} places - and what they know of stacking
  */
-function trimCopy(copy, clone, root, rect, bf, nodeMap, reads) {
+function trimCopy(copy, clone, root, { orig: target, bf, path }, nodeMap, reads, places) {
+  const rect = target.getBoundingClientRect()
   const reach = filterReach(bf)
+  const husks = new Map()
   const clip = {
     rect: { left: rect.left - reach, top: rect.top - reach, right: rect.right + reach, bottom: rect.bottom + reach },
-    root,
-    ...reads,
+    root, husks, ...reads,
+  }
+  // After the element, only what lies behind it: a neighbour's color must not bleed in.
+  const behind = { ...clip, margin: 0, rect: { left: rect.left + 0.5, top: rect.top + 0.5, right: rect.right - 0.5, bottom: rect.bottom - 0.5 } }
+  // For each ancestor of the element, the level at which the branch that leads to it paints
+  // among the others there: that of the outermost stacking context left on the way.
+  const levels = []
+  let below = clone
+  const chain = path.map((i) => (below = below.children[i]))
+  const place = (o) => {
+    const orig = nodeMap.get(o)
+    let p = places.get(orig)
+    if (!p) places.set(orig, p = placeOf(orig, o))
+    return p
+  }
+  for (let d = path.length - 1, level = 0; d >= 0; d--) {
+    const p = nodeMap.has(chain[d]) && place(chain[d])
+    if (p.context) level = p.level
+    levels[d] = level
+  }
+  // Flow content paints under level 0.
+  const isAbove = (p, level, after) => (p.level === null ? level < 0 : p.level > level || (p.level === level && after))
+  const hide = (c, orig) => {
+    if (!cullBox(orig, clip)) {
+      c.style.setProperty('opacity', '0', 'important')
+      return c
+    }
+    // A husk that keeps its style (not a plain box: absolute, float...) keeps the clone's
+    // inline style too, inlined data URLs included.
+    const husk = makeClipHusk(orig, clip, c)
+    for (const p of URL_PROPS) if (husk.style?.getPropertyValue(p)) husk.style.setProperty(p, 'none')
+    c.replaceWith(husk)
+    return husk
   }
   const kept = new Map()
-  const stack = [[copy, clone]]
+  // depth: how far down the path to the element, -1 off it. level: that of the element's branch,
+  // null inside a stacking context that is under it as a whole. after: past it in the tree.
+  const stack = [{ c: copy, o: clone, depth: 0, level: null, after: false }]
   while (stack.length) {
-    const [c, o] = stack.pop()
+    const { c, o, depth, level, after } = stack.pop()
     const orig = nodeMap.get(o)
+    let inner = level
+    if (depth === path.length) {
+      hide(c, orig)
+      continue
+    }
     if (orig?.nodeType === 1) {
-      if (isOutsideClip(orig, clip)) {
-        // A husk that keeps its style (not a plain box: absolute, float...) keeps the clone's
-        // inline style too, inlined data URLs included.
-        const husk = makeClipHusk(orig, clip, c)
-        for (const p of URL_PROPS) if (husk.style?.getPropertyValue(p)) husk.style.setProperty(p, 'none')
-        c.replaceWith(husk)
-        continue
+      const r = clipRect(orig, clip)
+      if (depth < 0) {
+        const p = isOutsideClip(orig, after ? behind : clip) || (level !== null && place(o))
+        if (p && (p === true || isAbove(p, level, after))) {
+          hide(c, orig)
+          continue
+        }
+        if (p.context) inner = null
       }
       kept.set(c, orig)
-      const r = clipRect(orig, clip)
       if (r.left > rect.right + PRUNE_MARGIN || r.right < rect.left - PRUNE_MARGIN ||
           r.top > rect.bottom + PRUNE_MARGIN || r.bottom < rect.top - PRUNE_MARGIN) {
         if (c.tagName === 'IMG') c.setAttribute('src', 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=')
@@ -293,12 +334,33 @@ function trimCopy(copy, clone, root, rect, bf, nodeMap, reads) {
       }
     }
     const cc = c.children, oc = o.children
-    for (let i = 0; i < cc.length; i++) stack.push([cc[i], oc[i]])
+    if (depth < 0) {
+      for (let i = 0; i < cc.length; i++) stack.push({ c: cc[i], o: oc[i], depth, level: inner, after })
+      continue
+    }
+    const next = path[depth]
+    const branch = levels[depth]
+    const isLoose = looseIn(nodeMap.get(oc[next])?.parentElement)
+    let last = cc.length - 1
+    for (; last > next; last--) {
+      const el = nodeMap.get(oc[last])
+      if (el && !(isLoose(el) && (gapTo(behind.rect, extentOf(el, clip)) > 0 || isAbove(place(oc[last]), branch, true)))) break
+    }
+    const end = cc[last]
+    if (!hasTextAfter(end)) {
+      while (end.nextSibling) end.nextSibling.remove()
+      if (last === next && depth === path.length - 1 && isLoose(target)) end.remove()
+    }
+    for (let i = 0; i < cc.length; i++) {
+      // An ::after has no live box to read.
+      if (i > next && !nodeMap.has(oc[i])) cc[i].style.setProperty('opacity', '0', 'important')
+      else stack.push({ c: cc[i], o: oc[i], depth: i === next ? depth + 1 : -1, level: branch, after: i > next })
+    }
   }
   // As in a clip capture, the margins that collapse through the root's edges are zeroed once
   // the husks are dressed, or a husk standing for the first child takes its margin back.
   const standIns = finishClipHusks(copy, clip, null)
-  if (standIns) neutralizeRootMarginCollapse(root, copy, kept, standIns)
+  if (standIns.size) neutralizeRootMarginCollapse(root, copy, kept, standIns)
 }
 
 /**
@@ -313,6 +375,46 @@ function emptyCopiedStyles(copy) {
     // A prelude-less @scope applies to the <style>'s own parent, which here is in the copy.
     if (!/@scope\s*\{/.test(style.textContent)) style.textContent = ''
   }
+}
+
+/**
+ * An element's place in the stacking order: its level, null for flow content, and whether it
+ * keeps the levels of what it holds to itself.
+ * @param {Element} orig
+ * @param {HTMLElement} cloneEl - its clone, whose inline z-index stands for the top layer
+ * @returns {{context: boolean, level: number|null}}
+ */
+function placeOf(orig, cloneEl) {
+  const cs = getStyle(orig)
+  const parentCs = orig.parentElement && getStyle(orig.parentElement)
+  const context = formsStackingContext(cs, parentCs)
+  const inFlow = cs.position === 'static'
+  if (!context && inFlow) return { context, level: null }
+  const leveled = !inFlow || /flex|grid/.test(parentCs?.display || '')
+  return { context, level: leveled ? parseInt(cloneEl.style.zIndex || cs.zIndex) || 0 : 0 }
+}
+
+/**
+ * Whether a child can go without moving the ones before it, for the children of one parent: a
+ * block that follows them in a block flow, any item of a grid, whose tracks the clone holds in
+ * pixels, or a box out of the flow.
+ * @param {Element|null|undefined} parent
+ * @returns {(el: Element) => boolean}
+ */
+function looseIn(parent) {
+  const grid = !!parent && /grid/.test(getStyle(parent).display)
+  const blocks = stacksBlocks(parent)
+  return (el) => {
+    const cs = getStyle(el)
+    return grid || cs.position === 'absolute' || cs.position === 'fixed' ||
+      (blocks && cs.float === 'none' && !/^(inline|contents|ruby)/.test(cs.display))
+  }
+}
+
+/** Whether text of the same parent follows a node. */
+function hasTextAfter(node) {
+  while ((node = node.nextSibling)) if (node.nodeType === 3 && /\S/.test(node.data)) return true
+  return false
 }
 
 /** Child-index path from root to node (both in the same tree). */
@@ -334,15 +436,4 @@ function nodeAtPath(root, path) {
     if (!n) return null
   }
   return n
-}
-
-/** Removes node and everything after it in tree order (approximates "painted above"). */
-function removeSelfAndFollowing(node) {
-  if (!node) return
-  for (let n = node; n && n.parentNode;) {
-    const parent = n.parentNode
-    while (n.nextSibling) n.nextSibling.remove()
-    if (n === node) n.remove()
-    n = parent
-  }
 }
