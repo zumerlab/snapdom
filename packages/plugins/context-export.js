@@ -36,7 +36,7 @@
  *   'clone' skips the render; result.url then throws.
  * @returns {Object} SnapDOM plugin
  */
-import { getPrivacyPolicy } from './privacy-policy.js'
+import { getPrivacyPolicy, hiddenByLayout, semanticStyle, readableText, renderedNodes, renderedText } from './privacy-policy.js'
 
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'META', 'LINK', 'TITLE'])
 
@@ -100,7 +100,7 @@ export function contextExport(options = {}) {
         attribute: policy ? policy.attribute : sourceAttribute,
         policy,
       }
-      const root = buildNode(el, el.getBoundingClientRect(), maxNodes, geometry, state)
+      const root = hiddenByLayout(el) ? null : buildNode(el, el.getBoundingClientRect(), maxNodes, geometry, state)
       ctx.__contextSnapshot = { root, truncated: state.truncated, nodes: state.count }
     },
 
@@ -133,46 +133,6 @@ export function contextExport(options = {}) {
 const NEVER = () => false
 const sourceAttribute = (el, name) => el.getAttribute(name)
 
-function visibleText(node) {
-  // A textarea's child text is its default value, not a label. nodeState already emits
-  // only a mask/hasValue; reading the children would leak that value through `text`.
-  if (node.tagName === 'TEXTAREA') return ''
-  let out = ''
-  for (let c = node.firstChild; c; c = c.nextSibling) {
-    if (c.nodeType === 3) out += c.nodeValue
-  }
-  return out.replace(/\s+/g, ' ').trim()
-}
-
-/** What actually paints under `el`, mirroring deepClone: a <slot> renders its assigned
- *  elements, and an open shadow root renders in place of the host's light children —
- *  except unassigned ones, which core clones after the shadow fragment. Walking only
- *  `children` made every shadow-DOM component invisible to the export. */
-function renderedChildren(el) {
-  if (el.localName === 'slot') {
-    const assigned = el.assignedElements?.({ flatten: true }) || []
-    return assigned.length ? assigned : el.children
-  }
-  const sr = el.shadowRoot
-  if (!sr) return el.children
-  const slotted = new Set()
-  for (const s of sr.querySelectorAll('slot')) for (const n of s.assignedElements()) slotted.add(n)
-  return [...sr.children, ...Array.from(el.children).filter((c) => !slotted.has(c))]
-}
-
-function isHidden(el) {
-  try {
-    const cs = getComputedStyle(el)
-    return cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0
-  } catch { return false }
-}
-
-function permittedOptionText(node, exclude) {
-  if (node.nodeType === 3) return node.nodeValue || ''
-  if (node.nodeType !== 1 || node.tagName === 'TEXTAREA' || exclude(node)) return ''
-  return Array.from(node.childNodes, child => permittedOptionText(child, exclude)).join('')
-}
-
 // Preserve complete UTF-16 surrogate pairs at both text limits.
 function prefix(text, end) {
   const last = text.charCodeAt(end - 1)
@@ -203,7 +163,7 @@ function nodeState(el, { attribute, policy, exclude }) {
     if (!blocked) {
       // DOM-created/customizable options can contain excluded descendants. Their text
       // must not return through selected state after the regular tree walk pruned it.
-      const text = option.childElementCount ? permittedOptionText(option, exclude) : option.textContent
+      const text = renderedText(option, exclude)
       s.value = prefix(text.trim(), 40)
     }
   }
@@ -221,13 +181,16 @@ function buildNode(el, rootRect, maxNodes, geometry, state) {
   // Excluded subtrees are not walked at all: `exclude` is the redaction feature, and a
   // semantic export that ignored it would hand the redacted text straight to a model.
   if (state.exclude(el)) return null
+  const css = semanticStyle(el)
+  if (!css) return null
+  const visible = css.visibility === 'visible'
   state.count++
   const node = { tag: el.localName }
-  const id = state.policy?.redactsAttribute(el, 'id') ? '' : el.id
+  const id = !visible || state.policy?.redactsAttribute(el, 'id') ? '' : el.id
   if (id) node.id = id
-  const cls = (state.attribute(el, 'class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
-  if (cls.length) node.class = cls.join('.')
-  if (geometry) {
+  const cls = visible && (state.attribute(el, 'class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2)
+  if (cls?.length) node.class = cls.join('.')
+  if (visible && geometry) {
     try {
       const r = el.getBoundingClientRect()
       node.box = [
@@ -236,17 +199,23 @@ function buildNode(el, rootRect, maxNodes, geometry, state) {
       ]
     } catch { /* a node without layout keeps no box */ }
   }
-  const text = visibleText(el)
-  if (text) node.text = text
-  const st = nodeState(el, state)
+  const readable = readableText(el, css)
+  let text = ''
+  const st = visible && nodeState(el, state)
   if (st) node.state = st
 
   const children = []
-  for (const c of renderedChildren(el)) {
-    if (state.truncated) break
-    if (SKIP_TAGS.has(c.tagName) || isHidden(c)) continue
+  for (const c of renderedNodes(el)) {
+    if (c.nodeType === 3 && readable) text += c.nodeValue
+    if (state.truncated || c.nodeType !== 1 || SKIP_TAGS.has(c.tagName)) continue
     const child = buildNode(c, rootRect, maxNodes, geometry, state)
     if (child) children.push(child)
+  }
+  text = text.replace(/\s+/g, ' ').trim()
+  if (text) node.text = text
+  if (!visible && children.length < 2) {
+    state.count--
+    return children[0] || null
   }
   if (children.length) node.children = children
 

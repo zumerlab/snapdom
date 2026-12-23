@@ -22,11 +22,10 @@ export interface ToHtmlOptions extends HtmlExportOptions {
 }
 
 /**
- * Adds `result.toHtml()`: the capture as a self-contained, re-renderable HTML document —
- * markup plus inlined styles and fonts, not pixels.
+ * Adds `result.toHtml()` to export captured markup with inlined styles and fonts.
  *
- * The returned document carries the captured markup as-is, INCLUDING any event-handler
- * attributes the original nodes had. Treat it as untrusted content when you serve it.
+ * The document can still include active markup and references to external resources.
+ * Treat HTML from untrusted sources as untrusted HTML.
  */
 export declare function htmlExport(options?: HtmlExportOptions): SnapdomPlugin;
 

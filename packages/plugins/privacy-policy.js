@@ -2,7 +2,7 @@
 // each capture owns its policy, and export snapshots contain only the permitted values.
 const PRIVACY = Symbol('snapdom.privacy');
 const EMPTY_NAMES = new Set();
-const parentOf = (el) => el.assignedSlot || el.parentElement || el.getRootNode?.().host || null;
+export const parentOf = (el) => el.assignedSlot || el.parentElement || el.getRootNode?.().host || null;
 const canonicalName = (el, name) => el.namespaceURI === 'http://www.w3.org/1999/xhtml'
   ? name.toLowerCase() : name;
 
@@ -52,4 +52,59 @@ export function createPrivacyPolicy(blocks, attributes, fieldMatches) {
     isField: (el) => /^(?:input|textarea)$/.test(el.localName || '') &&
       (fieldMatches(el) || redactsAttribute(el, 'value')),
   };
+}
+
+// A capture root or an external label may sit below a skipped subtree. A
+// display:contents wrapper has no box of its own, so check its parent instead.
+// Leave visibility to the per-node check: a child can override visibility:hidden.
+export function hiddenByLayout(el) {
+  while (el && el.checkVisibility?.({ opacityProperty: true }) === false) {
+    if (getComputedStyle(el).display !== 'contents') return true;
+    el = parentOf(el);
+  }
+  return false;
+}
+
+export function semanticStyle(el) {
+  const css = getComputedStyle(el);
+  if (css.display === 'none' || css.contentVisibility === 'hidden' || css.opacity === '0' || el.hidden === 'until-found') return null;
+  return css;
+}
+
+// A textarea's default text bypasses its masked state. CSS-masked text can
+// also surface in a containing button's name or an external label.
+export function readableText(el, css) {
+  const mask = css.getPropertyValue('-webkit-text-security');
+  return el.tagName !== 'TEXTAREA' && css.visibility === 'visible' && (!mask || mask === 'none');
+}
+
+// The same children supply context nodes, badges, and text for accessible names.
+// Only the first summary paints when closed, even if there is direct text too.
+export function renderedNodes(el) {
+  if (el.tagName === 'DETAILS' && !el.open) {
+    const summary = el.querySelector(':scope > summary');
+    return summary ? [summary] : [];
+  }
+  if (el.localName === 'slot' && el.assignedNodes) {
+    const assigned = el.assignedNodes({ flatten: true });
+    return assigned.length ? assigned : el.childNodes;
+  }
+  // Light children of a shadow host paint only through its slots.
+  return (el.shadowRoot || el).childNodes;
+}
+
+export function renderedText(el, exclude, texts) {
+  const known = texts?.get(el);
+  if (known !== undefined) return known;
+  if (exclude(el) || el.tagName === 'TEXTAREA') return '';
+  const css = semanticStyle(el);
+  if (!css) return '';
+  const readable = readableText(el, css);
+  let text = '';
+  for (const node of renderedNodes(el)) {
+    if (node.nodeType === 3 && readable) text += node.nodeValue;
+    else if (node.nodeType === 1) text += renderedText(node, exclude, texts);
+  }
+  texts?.set(el, text);
+  return text;
 }

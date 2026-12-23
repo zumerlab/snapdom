@@ -29,7 +29,9 @@ describe('redactInputs extended options', () => {
     expect(() => redactInputs(invalid)).toThrow(TypeError)
   })
 
-  it.each([{ blocks: '[' }, { attributes: [{ selector: '[', names: ['id'] }] }])('rejects an invalid new selector before cloning (%j)', async rules => {
+  it.each([
+    { selector: 'input[name=user[ssn]]' }, { blocks: '[' }, { attributes: [{ selector: '[', names: ['id'] }] },
+  ])('rejects an invalid privacy selector before cloning (%j)', async rules => {
     let cloned = false
     const root = mount('PRIVATE-CONTENT')
     await expect(snapdom(root, { ...options, plugins: [redactInputs(rules), {

@@ -153,6 +153,11 @@ snapdom(el, { excludeMode: 'remove', plugins: [redaction] });
 The default mask keeps the string's length. Glyph widths can differ, so wrapping and truncation may change.
 A `<select>` is not masked (its visible option label stays); hide it with a `blocks` rule instead.
 
+**Combine all rules in one `redactInputs()` call.** SnapDOM selects plugins by name.
+A local instance replaces the global instance, and the last local instance wins.
+For example, use `redactInputs({ all: true, blocks: '.private' })` to keep both protections.
+An invalid field, block or attribute selector rejects the capture before cloning.
+
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `types` | `string[]` | `['email', 'tel']` | Input `type` attribute values to redact |
@@ -396,7 +401,9 @@ await result.toHtml({ download: 'snapshot.html' });
 Per-call `opts` accepts `fullDocument`, `filename` and `download`. Set `download: true` to
 download, or pass a filename string. The method returns the HTML string either way.
 
-The document retains source markup, including event-handler attributes; it is not sanitized.
+The document retains source markup. SnapDOM removes inline event attributes and script URLs
+from the clone, but other markup can still be active and retained styles can request external
+resources. Sanitize untrusted input before capture. Use a PNG for a static copy.
 
 ---
 

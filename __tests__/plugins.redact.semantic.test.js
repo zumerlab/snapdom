@@ -30,6 +30,65 @@ function flatten(node) {
   return node ? [node, ...(node.children || []).flatMap(flatten)] : []
 }
 
+describe('visible content in semantic exports', () => {
+  it('keeps the first summary and omits skipped content from the tree, names and badges', async () => {
+    const root = mount(`<section>
+      <details>PRIVATE-BEFORE<summary>Show details</summary>PRIVATE-AFTER<summary>PRIVATE-SECOND</summary><button>PRIVATE-CLOSED</button></details>
+      <div hidden="until-found"><button>PRIVATE-UNTIL-FOUND</button></div>
+      <div style="content-visibility:hidden"><button>PRIVATE-SKIPPED</button></div>
+      <div style="opacity:0"><button>PRIVATE-TRANSPARENT</button></div>
+      <div style="display:contents"><button>Public action</button></div>
+    </section>`)
+    const out = await outputs(await snapdom(root, { ...options, plugins: semanticPlugins() }))
+    expect(JSON.stringify(out)).not.toContain('PRIVATE-')
+    expect(out.outline).toContain('Show details')
+    expect(out.outline).toContain('Public action')
+    expect(out.map.map.filter(e => !e.isSemanticOnly).map(e => e.n)).toEqual(['Show details', 'Public action'])
+  })
+
+  it('keeps a native field drawn over by the page, not one under a transparent ancestor', async () => {
+    const root = mount(`<label>Accept terms<input type="checkbox" checked style="opacity:0"></label>
+      <div>Upload<input type="file" aria-label="Pick a file" style="opacity:0"></div>
+      <div style="opacity:0"><input aria-label="PRIVATE-PARENT"></div>
+      <input aria-label="PRIVATE-VISIBILITY" style="opacity:0;visibility:hidden">
+      <input aria-label="PRIVATE-DISPLAY" style="opacity:0;display:none">
+      <div style="content-visibility:hidden"><input aria-label="PRIVATE-SKIPPED" style="opacity:0"></div>`)
+    const { map } = await (await snapdom(root, { ...options, plugins: [agentMap({ image: false })] })).toAgentMap()
+    expect(map.map(e => e.n)).toEqual(['Accept terms', 'Pick a file'])
+    expect(map[0].s.checked).toBe(true)
+  })
+
+  it('allows visibility overrides and keeps hidden labels outside the capture out of names', async () => {
+    const root = mount(`<div style="content-visibility:hidden"><span id="skipped-label">PRIVATE-OUTSIDE</span></div>
+      <div id="shown-label" style="display:contents">Visible label<span hidden>PRIVATE-HIDDEN</span></div>
+      <section style="visibility:hidden" aria-label="PRIVATE-ARIA">
+        PRIVATE-DIRECT<button>PRIVATE-BUTTON</button>
+        <button style="visibility:visible" aria-labelledby="skipped-label shown-label">Visible action<span style="visibility:hidden">PRIVATE-NESTED</span></button>
+      </section>`)
+    const out = await outputs(await snapdom(root.querySelector('section'), { ...options, plugins: semanticPlugins() }))
+    expect(JSON.stringify(out)).not.toContain('PRIVATE-')
+    expect(out.outline).toContain('Visible action')
+    expect(out.map.map).toHaveLength(1)
+    expect(out.map.map[0]).toMatchObject({ n: 'Visible label', t: 'Visible action' })
+  })
+
+  it.skipIf(!CSS.supports('-webkit-text-security', 'disc'))('omits CSS-masked text from names and visible text', async () => {
+    const root = mount('<section><button>Public <span style="-webkit-text-security:disc">PRIVATE-TOKEN</span> action</button></section>')
+    const out = await outputs(await snapdom(root, { ...options, plugins: semanticPlugins() }))
+    expect(JSON.stringify(out)).not.toContain('PRIVATE-')
+    expect(out.map.map[0].n).toBe('Public action')
+  })
+
+  it('reads slotted children once and omits unassigned light DOM', async () => {
+    const root = mount('<section><button slot="action">Visible action</button><button>PRIVATE-UNASSIGNED</button></section>')
+    root.firstElementChild.attachShadow({ mode: 'open' }).innerHTML = '<slot name="action"></slot>'
+    const out = await outputs(await snapdom(root, { ...options, plugins: semanticPlugins() }))
+    expect(JSON.stringify(out)).not.toContain('PRIVATE-')
+    expect(out.outline.match(/Visible action/g)).toHaveLength(1)
+    expect(out.map.map).toMatchObject([{ r: 'button', n: 'Visible action' }, { r: 'region', n: 'Visible action' }])
+  })
+})
+
 describe('shared redactInputs policy in semantic exports', () => {
   it.each(['first', 'last'])('applies blocks and named attribute rules with the privacy plugin %s', async order => {
     const root = mount('<section class="private-block"><a href="/PRIVATE-BLOCK-LINK">PRIVATE-BLOCK-TEXT</a></section><a data-private-meta id="PRIVATE-ID" class="PRIVATE-CLASS" href="/PRIVATE-HREF" title="PRIVATE-TITLE" aria-label="PRIVATE-ARIA" name="PRIVATE-NAME">Public link</a><input data-private-meta data-private-field value="PRIVATE-FIELD" placeholder="PRIVATE-PLACEHOLDER" aria-label="PRIVATE-FIELD-LABEL">')

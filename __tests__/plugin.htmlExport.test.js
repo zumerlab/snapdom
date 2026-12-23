@@ -58,6 +58,35 @@ describe('htmlExport plugin', () => {
     expect(html).not.toContain('<link')
   })
 
+  it('keeps attribute text printed by a pseudo-element inside its CSS rule', async () => {
+    const sample = '</sTyLe ><b id=example>Sample</b>'
+    el.querySelector('.mark').dataset.sample = sample
+    const style = document.createElement('style')
+    style.textContent = '.mark::after{content:attr(data-sample)}'
+    el.append(style)
+    const result = await snapdom(el, { plugins: [htmlExport()] })
+    for (const fullDocument of [true, false]) {
+      const html = await result.toHtml({ fullDocument })
+      const doc = new DOMParser().parseFromString(html, 'text/html')
+      expect(doc.querySelector('#example')).toBeNull()
+      expect(doc.querySelector('.mark').dataset.sample).toBe(sample)
+    }
+  })
+
+  it('preserves a literal style end tag in a retained CSS string', async () => {
+    const sample = '</style><b id=example>Sample</b>'
+    const style = document.createElement('style')
+    style.textContent = `.example::before{content:"${sample}"}`
+    el.append(style)
+    const result = await snapdom(el, { plugins: [htmlExport()] })
+    const doc = new DOMParser().parseFromString(await result.toHtml(), 'text/html')
+    expect(doc.querySelector('#example')).toBeNull()
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(doc.body.querySelector('style').textContent)
+    // SnapDOM wraps each retained stylesheet in an anonymous cascade layer.
+    expect(sheet.cssRules[0].cssRules[0].style.content).toBe(`"${sample}"`)
+  })
+
   /* ── Re-rendering fidelity ──────────────────── */
 
   it('produced document renders the original text in an isolated iframe', async () => {

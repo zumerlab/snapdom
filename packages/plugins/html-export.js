@@ -1,15 +1,10 @@
 /**
  * htmlExport - Official SnapDOM Plugin
- * Adds a toHtml() export that returns the capture as a self-contained,
- * re-renderable HTML document (clone + inlined styles/fonts) instead of pixels.
+ * Adds a toHtml() export that returns a re-renderable HTML document
+ * (clone + inlined styles/fonts) instead of pixels.
  *
- * It serializes the captured clone directly, so the markup and CSS match the capture
- * byte-for-byte. Nothing is rasterized, and nothing is re-parsed.
- *
- * That fidelity cuts both ways: the output carries the captured markup AS IT WAS, including
- * any event-handler attributes the original nodes had. It is a faithful copy of a page, not a
- * sanitized one — treat a downloaded or served .html from here the way you would treat the
- * page it came from.
+ * It serializes the captured clone directly. Captures can still contain active markup
+ * and external references. Treat HTML from untrusted sources as untrusted HTML.
  *
  * @param {Object} [options]
  * @param {boolean} [options.fullDocument=true] - Wrap in <!DOCTYPE html>…; if false, return just <style> + fragment
@@ -40,6 +35,11 @@ export function htmlExport(options = {}) {
   // burst's differential recapture, which re-enters the engine and re-fires afterRender.
   const BODY = '__htmlExportBody';
 
+  // HTML recognizes an end tag even inside a CSS string. A CSS-escaped slash
+  // preserves the string and keeps it inside the style element.
+  const styleEnd = /<\/(?=style[\s/>])/gi;
+  const escapeStyle = css => css.replace(styleEnd, '<\\/');
+
   return {
     name: 'html-export',
     // Reads the render state, mutates nothing, same answer every time: the fast paths can
@@ -62,9 +62,17 @@ export function htmlExport(options = {}) {
      * working under any render engine.
      */
     afterRender(state) {
-      const container = state.clone?.parentNode;
+      let container = state.clone?.parentNode;
       // HTML raw-text elements do not decode XML entities: XMLSerializer turned `>`
       // and `&` in retained <style> text into different CSS when reopened as HTML.
+      // A programmatically written sheet can contain a literal end tag. Escape it
+      // on an inert copy so the retained clone and other exporters stay untouched.
+      for (const sheet of container?.querySelectorAll('style') || []) {
+        if (sheet.textContent.search(styleEnd) === -1) continue;
+        container = document.implementation.createHTMLDocument().importNode(container, true);
+        for (const style of container.querySelectorAll('style')) style.textContent = escapeStyle(style.textContent);
+        break;
+      }
       state[BODY] = container ? container.outerHTML : '';
     },
 
@@ -79,7 +87,7 @@ export function htmlExport(options = {}) {
             );
           }
           const a = ctx.artifacts;
-          const css = a ? (a.scrollbarCSS + a.baseCSS + a.fontsCSS + a.classCSS) : '';
+          const css = a ? escapeStyle(a.scrollbarCSS + a.baseCSS + a.fontsCSS + a.classCSS) : '';
           const body = frozenBody;
 
           const asDoc = opts.fullDocument ?? fullDocument;

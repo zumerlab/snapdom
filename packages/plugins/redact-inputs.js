@@ -4,8 +4,8 @@
  *
  * Core captures what the browser paints, which is the whole point of a fidelity-first
  * renderer: an `email` or `tel` field shows its value in plain text on screen, so the
- * capture shows it too. The ONE exception core makes is `type="password"`, and only because
- * the control already paints bullets, so masking it costs zero fidelity.
+ * capture shows it too. Core masks passwords and text the browser masks with
+ * `-webkit-text-security`.
  *
  * Redacting anything else is a deliberate loss of fidelity, so it is opt-in and lives here.
  * Defaults cover the fields that are usually sensitive AND rendered in the clear.
@@ -65,9 +65,10 @@ export function redactInputs(options = {}) {
   const extended = blockSelectors.length > 0 || attributes.length > 0;
   const validatedDocuments = new WeakSet();
   const validateSelectors = (doc) => {
-    if (!extended || validatedDocuments.has(doc)) return;
+    if ((!selector && !extended) || validatedDocuments.has(doc)) return;
     const probe = doc.createElement('div');
-    for (const value of [...blockSelectors, ...attributes.map(rule => rule.selector)]) {
+    for (const value of [selector, ...blockSelectors, ...attributes.map(rule => rule.selector)]) {
+      if (value === '') continue;
       try { probe.matches(value); }
       catch { throw new TypeError(`[SnapDOM] redact-inputs: invalid privacy selector ${JSON.stringify(value)}`); }
     }
@@ -97,11 +98,7 @@ export function redactInputs(options = {}) {
 
   function shouldRedact(el) {
     if (all) return true;
-    if (selector) {
-      try {
-        if (el.matches(selector)) return true;
-      } catch { /* invalid selector: the other rules still apply */ }
-    }
+    if (selector && el.matches(selector)) return true;
     // Read the ATTRIBUTE, not el.type: an unknown type attribute reflects as 'text' through
     // the property, so a `type="email"` the engine does not implement would slip through.
     if (el.tagName === 'INPUT' && typeSet.has((el.getAttribute('type') || 'text').toLowerCase())) return true;

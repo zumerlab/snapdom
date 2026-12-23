@@ -12,7 +12,7 @@ export interface RedactInputsOptions {
   types?: string[];
   /** autocomplete tokens to redact; a trailing '*' matches a prefix. */
   autocomplete?: string[];
-  /** Extra CSS selector for input/textarea source elements. */
+  /** Extra CSS selector for input/textarea source elements. Invalid selectors reject the capture. */
   selector?: string;
   /** Redact EVERY input and textarea, ignoring the lists above. */
   all?: boolean;
@@ -32,9 +32,9 @@ export interface RedactInputsOptions {
 }
 
 /**
- * Masks form-control values before they reach the serialized capture. Core masks
- * `type="password"` only — that mask is fidelity-neutral because the control already paints
- * bullets. Everything the browser paints in the clear is captured as-is unless you add this.
+ * Masks form-control values before they reach the serialized capture. Core masks passwords
+ * and text the browser masks with `-webkit-text-security`.
+ * Combine all rules in one call. A local instance replaces a global one.
  * Optional blocks exclude whole subtrees; attribute rules remove named attributes. The live DOM is unchanged.
  * These rules do not search captured text or images for sensitive content.
  * The default mask without selectors permits unchanged-repeat memoization; custom masks and selectors run every capture.

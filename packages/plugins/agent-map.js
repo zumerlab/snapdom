@@ -33,7 +33,7 @@
  *   'clone' skips rendering entirely — requires image: false, and result.url throws.
  * @returns {Object} SnapDOM plugin
  */
-import { getPrivacyPolicy } from './privacy-policy.js';
+import { getPrivacyPolicy, hiddenByLayout, semanticStyle, parentOf, renderedNodes, renderedText } from './privacy-policy.js';
 
 const DEFAULT_INTERACTIVE =
   'a[href], button, input, select, textarea, ' +
@@ -319,7 +319,7 @@ function deriveState(el, role, rect, attribute, policy, textOf, blocked) {
     const opt = el.options && el.options[el.selectedIndex];
     if (!opt || !blocked(opt)) {
       // HTMLOptionElement.text collapses ASCII whitespace, preserving nonbreaking spaces.
-      if (opt) s.selectedText = opt.childElementCount ? textOf(opt).replace(/[\t\n\f\r ]+/g, ' ').replace(/^ | $/g, '') : opt.text || '';
+      if (opt) s.selectedText = textOf(opt).replace(/[\t\n\f\r ]+/g, ' ').replace(/^ | $/g, '');
       if (!redacts('value') && !(opt && policy?.redactsAttribute(opt, 'value'))) {
         // Without an explicit value attribute, select.value derives from the option's
         // text too. Use the same permitted text even without a redaction plugin.
@@ -353,21 +353,6 @@ function deriveState(el, role, rect, attribute, policy, textOf, blocked) {
 const NEVER = () => false;
 const sourceAttribute = (el, name) => el.getAttribute(name);
 
-/** What actually paints under `el`, mirroring deepClone: a <slot> renders its assigned
- *  elements, and an open shadow root renders in place of the host's light children —
- *  except unassigned ones, which core clones after the shadow fragment. */
-function renderedChildren(el) {
-  if (el.localName === 'slot') {
-    const assigned = el.assignedElements?.({ flatten: true }) || [];
-    return assigned.length ? assigned : el.children;
-  }
-  const sr = el.shadowRoot;
-  if (!sr) return el.children;
-  const slotted = new Set();
-  for (const s of sr.querySelectorAll('slot')) for (const n of s.assignedElements()) slotted.add(n);
-  return [...sr.children, ...Array.from(el.children).filter((c) => !slotted.has(c))];
-}
-
 function extractMap(element, interactiveSelector, semanticSelector, fields, shouldExclude, outerTransforms, policy) {
   const rootRect = element.getBoundingClientRect();
   const map = [];
@@ -385,15 +370,10 @@ function extractMap(element, interactiveSelector, semanticSelector, fields, shou
   // Names/full text must obey the same redaction boundary as the entry walk. Plain
   // textContent resurrects excluded descendants, and textarea defaults bypass masked
   // state. Referenced labels may also live under an excluded ancestor outside this root.
-  const textOf = (el) => {
-    if (blocked(el)) return '';
-    const read = (node) => {
-      if (node.nodeType === 3) return node.nodeValue || '';
-      if (node.nodeType !== 1 || node.tagName === 'TEXTAREA' || excluded(node)) return '';
-      return Array.from(node.childNodes, read).join('');
-    };
-    return read(el);
-  };
+  // A native select paints the selected option's label without an option box.
+  // Reuse descendant reads for containing landmarks, names and full text in this map.
+  const texts = new Map();
+  const textOf = el => blocked(el) || (el.tagName !== 'OPTION' && hiddenByLayout(el)) ? '' : renderedText(el, excluded, texts);
 
   // querySelectorAll never matches the root and never crosses a shadow boundary, so a
   // capture root that IS a button, and every shadow-DOM control, were missing from the
@@ -403,7 +383,7 @@ function extractMap(element, interactiveSelector, semanticSelector, fields, shou
   const visit = (el) => {
     if (excluded(el)) return;
     els.push(el);
-    for (const c of renderedChildren(el)) visit(c);
+    for (const c of renderedNodes(el)) if (c.nodeType === 1) visit(c);
   };
   visit(element);
 
@@ -462,6 +442,11 @@ function captureFrame(element, rect, outerTransforms = true) {
 }
 
 function buildEntry(el, rootRect, i, fields, kind, textOf, attribute, policy, blocked) {
+  // A custom checkbox, file picker or select keeps the native field at opacity 0 over its
+  // own drawing. It takes the clicks, so only its own opacity is ignored.
+  const css = getComputedStyle(el);
+  const overlaid = css.opacity === '0' && el.matches('input, select, textarea') && el.checkVisibility?.() !== false;
+  if (hiddenByLayout(overlaid ? parentOf(el) : el) || (overlaid ? css : semanticStyle(el))?.visibility !== 'visible') return null;
   const rect = el.getBoundingClientRect();
   // The annotation pass filters on this flag — without it, semantic:true put badges
   // on headings/paragraphs (the filter was a no-op because nothing ever set it).
