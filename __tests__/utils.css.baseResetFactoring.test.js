@@ -6,6 +6,7 @@
 // the factored CSS as the tag's own group declares.
 import { describe, it, expect, afterEach } from 'vitest'
 import { generateDedupedBaseCSS, getDefaultStyleForTag } from '../src/utils/css.js'
+import { mount as mountPage, unmount, paint, RED, BLUE } from './helpers/paint.js'
 
 const TAGS = [
   'div', 'span', 'p', 'a', 'button', 'input', 'h1', 'h2', 'ul', 'li', 'img', 'section',
@@ -13,7 +14,7 @@ const TAGS = [
 ]
 
 let host
-afterEach(() => { host?.remove(); host = null })
+afterEach(() => { host?.remove(); host = null; unmount() })
 
 /** Mount `css` in a shadow root with one element per tag, and read them back. */
 function mount(css, tags) {
@@ -106,5 +107,18 @@ describe('generateDedupedBaseCSS — factored shared declarations', () => {
     const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
     expect(rules.length).toBe(1)
     expect(rules[0][1].trim()).toBe('div')
+  })
+
+  it('leaves the size of an <image> in a <symbol> to its attributes', async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 40
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = 'rgb(0,0,255)'
+    ctx.fillRect(0, 0, 40, 40)
+    ctx.fillStyle = 'rgb(255,0,0)'
+    ctx.fillRect(20, 0, 20, 40)
+    const box = mountPage(`<svg width="60" height="60" style="display:block"><symbol id="photo" viewBox="0 0 1 1"><image width="1" height="1" href="${canvas.toDataURL()}"/></symbol><use href="#photo" width="60" height="60"/></svg>`)
+    const { at } = await paint(box)
+    expect([at(10, 30), at(50, 30)]).toEqual([BLUE, RED])
   })
 })

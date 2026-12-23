@@ -24,7 +24,8 @@ import {
   inertMeasurementCopy,
   adoptShadowCSS,
   anchorPagePositioned,
-  composeResidual2D
+  composeResidual2D,
+  stripInvalidXML
 } from '../utils/capture.helpers.js'
 import {
   parseBoxShadow,
@@ -793,7 +794,7 @@ export async function composeAndSerialize(state, ex) {
     'svg{overflow:visible;} foreignObject{overflow:visible;} ' +
     'foreignObject>div{-webkit-text-size-adjust:100%!important;text-size-adjust:100%!important;}'
   styleTag.textContent =
-    (state.scrollbarCSS || '') + state.baseCSS + state.fontsCSS + foNormalize + state.classCSS
+    (state.scrollbarCSS || '') + state.baseCSS + state.fontsCSS + foNormalize + stripInvalidXML(state.classCSS)
   fo.appendChild(styleTag)
 
   const canvas = state.element === elDoc.body || state.element === elDoc.documentElement ? canvasBackground(elDoc) : null
@@ -821,9 +822,8 @@ export async function composeAndSerialize(state, ex) {
     // clip gives the foreignObject a negative origin.
     (canvas?.image ? ';isolation:isolate !important;position:relative !important' : '')
 
-  if (bodyRoom && (padL !== bodyRoom.left || padT !== bodyRoom.top) && signatures) {
-    anchorPagePositioned(state.element, state.nodeMap, signatures, state.styleCache,
-      padL - bodyRoom.left, padT - bodyRoom.top)
+  if (bodyRoom ? padL !== bodyRoom.left || padT !== bodyRoom.top : state.classCSS.includes('position:absolute')) {
+    anchorPagePositioned(state.element, state.nodeMap, signatures, state.styleCache, padL, padT, bodyRoom)
   }
 
   //state.clone.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml')

@@ -142,31 +142,51 @@ const TABLE_ROW = /^table-(row|row-group|header-group|footer-group)$/
 const OUT_OF_FLOW_SIGNATURE = /(?:^|;)position:(absolute|fixed)(?:;|$)/
 
 /**
- * Move a body capture's page-anchored boxes (absolute with no containing block below the body,
- * or fixed) by `dx`,`dy`, the gap between the foreignObject's origin and the body's content:
- * with the default body margin they landed 8px low and right. Computed left/top are used values
- * on all three engines, so they win over right/bottom, and a burst recapture lands in the same
- * place. Pinned by __tests__/snapdom.bodyExtent.test.js.
- * @param {Element} root - the live body
+ * Move the boxes anchored above a static root, whose left/top count from a containing block the
+ * capture leaves out, to where the page shows them: from the foreignObject's origin, the root
+ * starts at `padL`,`padT`. In a body capture, the absolute ones with none below the body and
+ * the fixed ones: with the default body margin they landed 8px low and right. In any other, the
+ * absolute ones: a badge placed from a card around the captured element landed as far off as
+ * the element is from the card's edge. Computed left/top are used values on all three engines,
+ * so they win over right/bottom, and a burst recapture lands in the same place.
+ * Pinned by __tests__/snapdom.bodyExtent.test.js and core.capture.outsideAnchor.test.js.
+ * @param {Element} root - the captured element
  * @param {Map<Node, Node>} nodeMap - clone to source
  * @param {Map<Element, string>} styleMap - clone to style signature
  * @param {WeakMap<Element, CSSStyleDeclaration>} styleCache
- * @param {number} dx
- * @param {number} dy
+ * @param {number} padL
+ * @param {number} padT
+ * @param {{left: number, top: number}|null} room - a body's margins, null for any other root
  */
-export function anchorPagePositioned(root, nodeMap, styleMap, styleCache, dx, dy) {
+export function anchorPagePositioned(root, nodeMap, styleMap, styleCache, padL, padT, room) {
   // A scrolled root has its out-of-flow boxes re-anchored by prepareClone already.
   if (root.scrollTop || root.scrollLeft) return
   const rootCs = styleCache.get(root) || getStyle(root)
   if (containsFixed(rootCs)) return
   const rootContainsAbsolute = rootCs.position !== 'static'
+  const isBody = !!room
+  if (!isBody) {
+    if (rootContainsAbsolute) return
+    // From the padding box of the containing block, in the root's own pixels.
+    const zoom = usedZoom(root)
+    const r = windowRect(root, zoom)
+    const scale = root.offsetWidth && Math.abs(r.width / zoom - root.offsetWidth) >= 1 ? r.width / root.offsetWidth : zoom
+    const cb = findCBAncestor(root, null)
+    const view = root.ownerDocument.defaultView
+    const from = cb ? windowRect(cb, usedZoom(cb)) : { left: -view.scrollX, top: -view.scrollY }
+    room = {
+      left: (r.left - from.left) / scale - (cb ? cb.clientLeft - cb.scrollLeft : 0),
+      top: (r.top - from.top) / scale - (cb ? cb.clientTop - cb.scrollTop : 0),
+    }
+  }
+  const dx = padL - room.left, dy = padT - room.top
   const kinds = new Map()
   for (const [cloneEl, orig] of nodeMap) {
     const key = styleMap.get(cloneEl)
     if (!key) continue
     let kind = kinds.get(key)
     if (kind === undefined) kinds.set(key, kind = OUT_OF_FLOW_SIGNATURE.exec(key)?.[1] || '')
-    if (!kind || (kind === 'absolute' && rootContainsAbsolute)) continue
+    if (!kind || (kind === 'absolute' ? rootContainsAbsolute : !isBody)) continue
     if (viewportFrozenClones.has(cloneEl)) continue
     let anchored = false
     for (let a = composedParent(orig); a && a !== root && a.nodeType === 1; a = composedParent(a)) {
@@ -629,7 +649,7 @@ function establishesBFC(cs) {
   const oy = cs.overflowY || cs.overflow || 'visible'
   if (ox !== 'visible' || oy !== 'visible') return true
   if (cs.contain && /\b(layout|content|paint|strict)\b/.test(cs.contain)) return true
-  return false
+  return (cs.containerType || 'normal') !== 'normal'
 }
 
 /**
@@ -808,7 +828,7 @@ const HAS_INVALID_XML = /[\x00-\x08\x0B\x0C\x0E-\x1F\uD800-\uDFFF\uFFFE\uFFFF]/
 /* eslint-enable no-control-regex */
 
 /** Drops the XML-illegal chars above, keeping whole surrogate pairs. */
-const stripInvalidXML = (s) => s.replace(INVALID_XML_CHARS, (m) => (m.length === 2 ? m : ''))
+export const stripInvalidXML = (s) => s.replace(INVALID_XML_CHARS, (m) => (m.length === 2 ? m : ''))
 
 /** A base64 payload is XML-safe by alphabet, so the scrub below never scans one. */
 const BASE64_DATA_URL = /^data:[^,]{0,120};base64,/

@@ -230,11 +230,10 @@ const NO_PAINT_EXACT = new Set([
   'speak',
   'reading-flow',
   'reading-order',
-  // Anchoring/container/timeline scopes (metadata for layout queries)
-  'anchor-name',
-  'anchor-scope',
+  // Container/timeline scopes (metadata for queries). `container-type` and `anchor-name` do
+  // place boxes: the first stops margins from collapsing out, the second is what
+  // `position-area` measures from.
   'container-name',
-  'container-type',
   'timeline-scope',
   // WebKit-only draft prop (Fill & Stroke on text, not SVG `stroke`). Re-stating its
   // transparent default in svg-as-image flips WebKit's text paint path and drops text-shadow.
@@ -645,7 +644,10 @@ export function generateDedupedBaseCSS(usedTagNames, universe = null) {
     if (!groups.has(key)) {
       groups.set(key, { tagList: [], declarations })
     }
-    groups.get(key).tagList.push(tagName)
+    // A node in a <symbol> or <defs> gets no class to win its size back from the reset, which
+    // beats its width and height attributes: a photo in a <symbol> painted at its natural size.
+    // Pinned by __tests__/utils.css.baseResetFactoring.test.js.
+    groups.get(key).tagList.push(tagName === 'image' || tagName === 'svg' ? `${tagName}:not(:where(symbol *,defs *))` : tagName)
   }
 
   // Factor out what every group declares identically: tag defaults are ~300 near-identical
