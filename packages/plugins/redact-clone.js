@@ -56,10 +56,13 @@ function spacerFor(node, source) {
   const width = source.offsetWidth || parseFloat(node.style?.width) || rect?.width || 0;
   const height = source.offsetHeight || parseFloat(node.style?.height) || rect?.height || 0;
   const display = style?.display || node.style?.display || 'block';
+  // An inline box takes no vertical margin; its inline-block stand-in would.
+  const [top, bottom] = !style || display === 'inline' ? [0, 0] : [style.marginTop, style.marginBottom];
   const out = node.namespaceURI === SVG_NS
     ? doc.createElementNS(SVG_NS, 'svg') : doc.createElement('div');
   out.style.cssText = `display:${display === 'inline' ? 'inline-block' : display};` +
-    `width:${width}px;height:${height}px;visibility:hidden;`;
+    `box-sizing:border-box;width:${width}px;height:${height}px;visibility:hidden;` +
+    (style ? `margin:${top} ${style.marginRight} ${bottom} ${style.marginLeft};float:${style.float};` : '');
   return out;
 }
 
@@ -69,7 +72,7 @@ function forgetSubtree(map, root) {
   for (const node of root.querySelectorAll('*')) map.delete(node);
 }
 
-function removeAttribute(node, name) {
+function removeAttribute(node, name, source) {
   const lower = name.toLowerCase();
   // Removing a value attribute alone leaves a dirty form control's displayed property
   // intact. Textareas serialize their value as child text, so that must be cleared too.
@@ -85,6 +88,12 @@ function removeAttribute(node, name) {
   if (lower === 'selected' && node.localName === 'option') {
     node.selected = false;
     node.defaultSelected = false;
+  }
+  // The clone's `class` also holds the classes that carry its computed style: the names to
+  // remove are the page's own.
+  if (lower === 'class') {
+    if (source !== node) node.classList.remove(...source.classList);
+    if (source !== node && node.classList.length) return;
   }
   // Flush a lazily serialized CSSOM value before removal. Blink/WebKit can otherwise
   // materialize style="" during serialization after late background writes.
@@ -142,7 +151,7 @@ export function sanitizeClone(ctx, policy, { final = false } = {}) {
       else node.replaceWith(spacerFor(node, source));
       continue;
     }
-    for (const name of names) removeAttribute(node, name);
+    for (const name of names) removeAttribute(node, name, source);
     // Layout reconciliation runs after beforeRender and writes inline dimensions to
     // mapped nodes. Explicitly removing style must also opt that node out of repinning.
     if (final && [...names].some(name => name.toLowerCase() === 'style')) ctx.nodeMap?.delete(node);

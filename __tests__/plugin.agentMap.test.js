@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { snapdom } from '../src/index.js'
 import { agentMap } from '../packages/plugins/agent-map.js'
 
 describe('agentMap plugin', () => {
@@ -173,5 +174,12 @@ describe('agentMap plugin', () => {
     expect(entry.t).toBe('Learn more')
     expect(entry.a).toBeDefined()
     expect(entry.a.href).toBe('https://example.com')
+  })
+
+  it('covered: looks inside shadow roots', async () => {
+    container.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;width:200px;background:#fff'
+    container.attachShadow({ mode: 'open' }).innerHTML = '<button>free</button><div style="position:relative"><button>under</button><i style="position:absolute;inset:0"></i></div>'
+    const { map } = await (await snapdom(container, { burst: false, plugins: [agentMap({ image: false })] })).toAgentMap()
+    expect(map.map((e) => !!e.s?.covered)).toEqual([false, true])
   })
 })

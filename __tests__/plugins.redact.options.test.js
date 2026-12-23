@@ -107,4 +107,18 @@ describe('redactInputs extended options', () => {
     expect((await pixels(result)).data.some((value, i) => i % 4 === 3 && value !== 0)).toBe(false)
     expect(child.textContent).toBe('PRIVATE-SLOTTED-CONTENT')
   })
+
+  it('removing `class` keeps the styles the page gave it', async () => {
+    const root = mount('<style>.secret-plan{background:red;height:20px}</style><div class="secret-plan"></div>')
+    const result = await snapdom(root, { ...options, plugins: [redactInputs({ attributes: [{ selector: '.secret-plan', names: ['class'] }] })] })
+    expect(raw(result)).not.toMatch(/class="[^"]*secret-plan/)
+    expect([...(await pixels(result)).data.subarray(0, 4)]).toEqual([255, 0, 0, 255])
+  })
+
+  it('a blocked box holds its margins', async () => {
+    const root = mount('<div style="display:flow-root"><p class="private" style="margin:10px 0;height:10px">a</p><div style="height:20px;background:red"></div></div>')
+    const { data, width } = await pixels(await snapdom(root, { ...options, plugins: [redactInputs({ blocks: '.private' })] }))
+    const row = y => [...data.subarray(y * width * 4, y * width * 4 + 4)]
+    expect([row(28), row(31)]).toEqual([[255, 255, 255, 255], [255, 0, 0, 255]])
+  })
 })

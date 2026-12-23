@@ -335,13 +335,12 @@ function deriveState(el, role, rect, attribute, policy, textOf, blocked) {
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     if (cx >= 0 && cy >= 0) {
-      const doc = el.ownerDocument || document;
-      if (doc.elementFromPoint) {
-        const top = doc.elementFromPoint(cx, cy);
-        if (top && top !== el && !(el.contains && el.contains(top))) {
-          s.covered = true;
-        }
-      }
+      // elementFromPoint stops at the host of a shadow root, and `contains` at its edge.
+      let top = (el.ownerDocument || document).elementFromPoint(cx, cy);
+      for (let inner; (inner = top?.shadowRoot?.elementFromPoint(cx, cy)) && inner !== top;) top = inner;
+      let within = top;
+      while (within && within !== el) within = parentOf(within);
+      if (top && !within) s.covered = true;
     }
   }
 
