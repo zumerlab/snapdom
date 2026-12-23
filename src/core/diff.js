@@ -233,9 +233,10 @@ async function diffCapture(element, state, context, animated) {
     if (p && (typeof p.beforeSnap === 'function' || typeof p.beforeClone === 'function' ||
       typeof p.resolveNode === 'function' || typeof p.afterClone === 'function')) return null
   }
-  // Scoped ::marker/::first-line rules are attribute-keyed per element: a rebuilt or removed
-  // subtree would strand or miss rules and break byte equality.
-  if (R.classPrefixCSS && (R.classPrefixCSS.includes('::marker') || R.classPrefixCSS.includes('::first-line'))) return null
+  // Scoped pseudo rules (::marker, ::first-line, a control's ::before/::after) are
+  // attribute-keyed per element: a rebuilt or removed subtree would strand or miss rules and
+  // break byte equality.
+  if (R.classPrefixCSS && /::marker|::first-line|\[data-sd-p\d/.test(R.classPrefixCSS)) return null
   if (context.excludeMode === 'remove') return null
 
   const doc = element.ownerDocument || document

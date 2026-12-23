@@ -253,7 +253,7 @@ describe('multi-counter declarations (whitespace grammar)', () => {
     expect(resolveCountersInContent('counters(x, ".", square)', node, fakeCtx)).toBe('\u25AA.\u25AA')
   })
 
-  it('clamps roman numerals to 1..3999, the range the notation can write', () => {
+  it('prints digits past what a style can write: roman 1..3999, letters from 1', () => {
     const root = document.createElement('div')
     const low = document.createElement('span')
     low.style.counterReset = 'n -5'
@@ -262,8 +262,9 @@ describe('multi-counter declarations (whitespace grammar)', () => {
     root.append(low, high)
     document.body.appendChild(root)
     const ctx = buildCounterContext(root)
-    expect(resolveCountersInContent('counter(n, upper-roman)', low, ctx)).toBe('I')
-    expect(resolveCountersInContent('counter(m, upper-roman)', high, ctx)).toBe('MMMCMXCIX')
+    expect(resolveCountersInContent('counter(n, upper-roman)', low, ctx)).toBe('-5')
+    expect(resolveCountersInContent('counter(m, upper-roman)', high, ctx)).toBe('5000')
+    expect(resolveCountersInContent('counter(n, lower-alpha)', low, ctx)).toBe('-5')
   })
 
   it('nests a child counter-reset on the parent stack, so counters() joins both levels', () => {

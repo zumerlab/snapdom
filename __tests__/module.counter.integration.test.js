@@ -50,7 +50,7 @@ it('reads each element style once and respects stylesheet important counters', (
   const reads = vi.spyOn(window, 'getComputedStyle')
   const ctx = buildCounterContext(root)
   expect(ctx.get(root.firstElementChild, 'item')).toBe(3)
-  expect(reads).toHaveBeenCalledTimes(2)
+  expect(reads.mock.calls.filter(([, pseudo]) => !pseudo)).toHaveLength(2)
 })
 
 it('materializes all pseudo counters and native list ordinals into generated content', async () => {

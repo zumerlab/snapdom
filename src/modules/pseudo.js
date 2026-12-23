@@ -4,7 +4,8 @@
  * The svg carries snapdom's class CSS, not the page's sheets, so author pseudos are rebuilt
  * from computed style: `::before`, `::after` and `::first-letter` as a <span>, `::marker` and
  * `::first-line` as a scoped rule on `sessionCache.pseudoCSS` (a span can neither re-fragment
- * a first line nor replace a marker). A cloned `<style>` gets its native pseudos suppressed
+ * a first line nor replace a marker). A first letter outside the element's own text, and the
+ * pseudos of an `<input>`, are rules as well. A cloned `<style>` gets its native pseudos suppressed
  * so they do not paint twice (#359).
  *
  * Cost control, in order: one subtree `querySelector` over the selector gates of the sheet
@@ -27,15 +28,14 @@ import {
   getStyleKey,
   debugWarn
 } from '../utils/index.js'
-import { maskText, unescapeCssString } from '../utils/helpers.js'
+import { maskText, unescapeCssString, shadowHost } from '../utils/helpers.js'
 import { iconToImage } from './iconFonts.js'
 import { sessionWarn } from '../utils/debug.js'
 import { isIconFont } from '../modules/iconFonts.js'
 import {
   buildCounterContext,
   resolveCountersInContent,
-  hasCounters,
-  counterPairs
+  hasCounters
 } from '../modules/counter.js'
 import { snapFetch } from './snapFetch.js'
 import { pseudoGatesFor, pseudoUniverseFor } from './authorStyles.js'
@@ -99,8 +99,8 @@ function lazyCounterContext(doc, sessionCache) {
     return built
   }
   return {
-    get(node, name) { return ensure().get(node, name) },
-    getStack(node, name) { return ensure().getStack(node, name) }
+    get(node, name, pseudo) { return ensure().get(node, name, pseudo) },
+    getStack(node, name, pseudo) { return ensure().getStack(node, name, pseudo) }
   }
 }
 
@@ -114,7 +114,8 @@ function stripContentAltText(raw) {
   let inQuotes = false
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i]
-    if (ch === '"') inQuotes = !inQuotes
+    if (ch === '\\') i++ // `"5\" / 12cm"`: an escaped quote does not end the string
+    else if (ch === '"') inQuotes = !inQuotes
     else if (ch === '/' && !inQuotes) return raw.slice(0, i).trim()
   }
   return raw
@@ -145,98 +146,6 @@ function collapseCssContent(raw) {
   return parts.join('')
 }
 
-/**
- * Builds a wrapped base context that applies sibling overrides when there are any.
- * @param {Element} node
- * @param {{get:Function, getStack:Function}} base
- */
-function withSiblingOverrides(node, base, siblingCounters) {
-  const parent = node.parentElement
-  const map = parent && siblingCounters ? siblingCounters.get(parent) : null
-  if (!map) return base
-  return {
-    get(n, name) {
-      const v = base.get(n, name)
-      const ov = map.get(name)
-      // take the larger one (or the override when present) to keep the sequence going
-      return typeof ov === 'number' ? Math.max(v, ov) : v
-    },
-    getStack(n, name) {
-      const s = base.getStack(n, name)
-      if (!s.length) return s
-      const ov = map.get(name)
-      if (typeof ov === 'number') {
-        const out = s.slice()
-        out[out.length - 1] = Math.max(out[out.length - 1], ov)
-        return out
-      }
-      return s
-    }
-  }
-}
-
-/**
- * Applies the pseudo's counter-reset / counter-increment for THIS node only, starting
- * from a base context (already wrapped with the sibling overrides).
- * @param {Element} node
- * @param {CSSStyleDeclaration|null} pseudoStyle
- * @param {{get:Function, getStack:Function}} baseCtx
- */
-function deriveCounterCtxForPseudo(node, pseudoStyle, baseCtx) {
-  const modStacks = new Map()
-
-  // Elements and pseudos use the same whitespace-separated grammar. Keeping a second
-  // comma-based parser here silently discarded every counter after the first.
-  const pairs = (value, dflt) => counterPairs(value, dflt).map(([name, num]) => ({ name, num }))
-  const resets = pairs(pseudoStyle?.counterReset, 0)
-  const sets = pairs(pseudoStyle?.counterSet, 0)
-  const incs = pairs(pseudoStyle?.counterIncrement, 1)
-
-  function getStackDerived(name) {
-    if (modStacks.has(name)) return modStacks.get(name).slice()
-    let stack = baseCtx.getStack(node, name)
-    stack = stack.length ? stack.slice() : []
-
-    // reset: push when there is a stack, replace otherwise
-    const r = resets.find(x => x.name === name)
-    if (r) {
-      const val = Number.isFinite(r.num) ? r.num : 0
-      stack = stack.length ? [...stack, val] : [val]
-    }
-
-    // counter-set: sets the top value without creating a scope (CSS order: reset, set, increment)
-    const s = sets.find(x => x.name === name)
-    if (s) {
-      const val = Number.isFinite(s.num) ? s.num : 0
-      if (stack.length === 0) stack = [0]
-      stack[stack.length - 1] = val
-    }
-
-    // increment: on the top entry, creating top=0 when there is none
-    const inc = incs.find(x => x.name === name)
-    if (inc) {
-      const by = Number.isFinite(inc.num) ? inc.num : 1
-      if (stack.length === 0) stack = [0]
-      stack[stack.length - 1] += by
-    }
-
-    modStacks.set(name, stack.slice())
-    return stack
-  }
-
-  return {
-    get(_node, name) {
-      const s = getStackDerived(name)
-      return s.length ? s[s.length - 1] : 0
-    },
-    getStack(_node, name) {
-      return getStackDerived(name)
-    },
-    /** The pseudo's own increments, so the caller can carry them to the next sibling. */
-    incs
-  }
-}
-
 /** Properties valid on the respective pseudo that the scoped-rule emitter diffs. */
 // -webkit-text-fill-color PAINTS the glyphs over `color`. A clone with a full style read (the
 // unreliable-scan path) carries the element's fill colour, which defeats the pseudo's `color`;
@@ -248,6 +157,16 @@ const FIRST_LINE_PROPS = [
   'letter-spacing', 'word-spacing', 'text-transform', 'text-decoration-line',
   'text-decoration-color', 'text-decoration-style', 'line-height', 'background-color', 'vertical-align',
 ]
+
+const FIRST_LETTER_PROPS = [...FIRST_LINE_PROPS, 'text-shadow', 'float', 'padding', 'margin', 'border', 'border-radius', 'initial-letter']
+
+/** One rule for one pseudo of one clone, on the CSS prepareClone puts before the classes. */
+function addScopedRule(clone, sessionCache, pseudo, decls) {
+  const n = sessionCache.pseudoRuleSeq = (sessionCache.pseudoRuleSeq || 0) + 1
+  const attr = `data-sd-p${n}`
+  clone.setAttribute(attr, '')
+  sessionCache.pseudoCSS = (sessionCache.pseudoCSS || '') + `[${attr}]${pseudo}{${decls}}`
+}
 
 /** Emits `[data-sd-pN]::marker{…}` / `…::first-line{…}` for elements an author selector
  *  matches, with only the properties that differ from the element's own computed style
@@ -280,77 +199,74 @@ function emitScopedPseudoRule(source, clone, sessionCache, gate, pseudo, props) 
       const c = ps.getPropertyValue('content')
       if (c && c !== 'normal' && c !== 'none') decls += `content:${c};`
     }
-    if (!decls) return
-    const n = sessionCache.pseudoRuleSeq = (sessionCache.pseudoRuleSeq || 0) + 1
-    const attr = `data-sd-p${n}`
-    clone.setAttribute(attr, '')
-    sessionCache.pseudoCSS = (sessionCache.pseudoCSS || '') + `[${attr}]${pseudo}{${decls}}`
+    if (decls) addScopedRule(clone, sessionCache, pseudo, decls)
   } catch { /* fidelity extra, never blocks the capture */ }
 }
 
-/** Computed `content` keeps quote KEYWORDS unresolved, so the capture would paint the text
- *  "open-quote". Resolved from the element's computed `quotes` (first pair, a depth-0
- *  approximation), typographic quotes for 'auto' (Chromium), nothing for 'none'. */
-function resolveQuoteKeywords(raw, node) {
-  if (!/\b(?:no-)?(?:open|close)-quote\b/.test(raw)) return raw
-  let openQ = '“', closeQ = '”'
-  try {
-    const q = getStyle(node).quotes
-    if (q === 'none') { openQ = ''; closeQ = '' }
-    else if (q && q !== 'auto') {
-      const pairs = q.match(/"[^"]*"|'[^']*'/g)
-      if (pairs && pairs.length >= 2) {
-        openQ = pairs[0].slice(1, -1)
-        closeQ = pairs[1].slice(1, -1)
-      }
-    }
-  } catch { }
-  // Emit as quoted strings so collapseCssContent treats them as text; embedded double
-  // quotes would break its tokenizer, so strip them from the glyphs.
-  openQ = openQ.replace(/"/g, '')
-  closeQ = closeQ.replace(/"/g, '')
-  return raw.replace(/"[^"]*"|\b(no-open-quote|no-close-quote|open-quote|close-quote)\b/g, (tok, kw) => {
-    if (!kw) return tok // quoted string, untouched
-    if (kw === 'open-quote') return `"${openQ}"`
-    if (kw === 'close-quote') return `"${closeQ}"`
-    return '""' // no-open-quote / no-close-quote render nothing
+/** Firefox leaves attr() unresolved in the computed `content`, so the capture painted the text
+ *  "attr(data-label)". The value goes back as a CSS string, which collapseCssContent reads.
+ *  Pinned by `__tests__/module.pseudo.contentTokens.test.js`. */
+function resolveAttrCalls(raw, node) {
+  if (!raw.includes('attr(')) return raw
+  return raw.replace(/"(?:\\[\s\S]|[^"\\])*"|attr\(\s*([^\s,()]+)[^,()]*(?:,\s*("(?:\\[\s\S]|[^"\\])*")?[^)]*)?\)/g, (tok, name, fallback) => {
+    if (!name) return tok // quoted string, untouched
+    const value = node.getAttribute(name)
+    return value === null ? fallback || '""' : `"${value.replace(/["\\]/g, '\\$&').replace(/\n/g, '\\a ')}"`
   })
 }
 
+const CSS_STRING = /"(?:\\[\s\S]|[^"\\])*"/g
+/** A string, or a quote keyword as [, 'no-', side]. */
+const QUOTE_TOKENS = /"(?:\\[\s\S]|[^"\\])*"|\b(no-)?(open|close)-quote\b/g
+
+/** How many levels of quotes a `content` opens, less those it closes. */
+function quoteLevels(content) {
+  let n = 0
+  for (const [, , side] of content.matchAll(QUOTE_TOKENS)) if (side) n += side === 'open' ? 1 : -1
+  return n
+}
+
+/** A `content` with its quote keywords as the strings they paint, at the level the elements
+ *  around it have reached. Null where only the browser knows them: the pair `auto` takes outside
+ *  English differs per engine (Firefox asks the system when the page names no language), and an
+ *  element that opens a quote and closes none changes the level of all that follows. */
+function resolveQuotes(content, node, pseudo) {
+  if (!/-quote\b/.test(content.replace(CSS_STRING, ''))) return content
+  const { quotes } = getStyle(node)
+  const pairs = quotes === 'none' ? [] : quotes.match(CSS_STRING) ||
+    (node.matches(':lang(en)') ? ['"“"', '"”"', '"‘"', '"’"'] : null)
+  const before = quoteLevels(getStyle(node, '::before').content)
+  if (!pairs || before + quoteLevels(getStyle(node, '::after').content)) return null
+  let level = pseudo === '::after' ? before : 0
+  for (let p = node.parentElement || shadowHost(node); p; p = p.parentElement || shadowHost(p)) {
+    level += Math.max(0, quoteLevels(getStyle(p, '::before').content))
+  }
+  return content.replace(QUOTE_TOKENS, (token, no, side) => {
+    if (!side) return token
+    const at = side === 'open' ? level++ : --level
+    return no || at < 0 || !pairs.length ? '""' : pairs[Math.min(at * 2, pairs.length - 2) + (side === 'close' ? 1 : 0)]
+  })
+}
+
+/** An expanded `content` as the list a CSS rule takes: strings and quote keywords as they are,
+ *  the numbers counter() left bare as strings. */
+function contentList(expanded) {
+  return expanded.replace(/("(?:\\[\s\S]|[^"\\])*"|\b(?:no-)?(?:open|close)-quote\b)|[^\s"]+/g, (tok, kept) => kept || JSON.stringify(tok))
+}
+
 /**
- * Resolve the pseudo's `content` to the text it paints: alt text stripped, quote keywords
- * resolved, sibling counter overrides (so a sequence continues across siblings), the pseudo's
- * own reset/increment, counter() expansion, then tokens joined with no gap. With no counter()
- * and no counter-increment the counter context is not derived.
+ * A pseudo's computed `content` with its alt text gone and attr() and counters resolved. The
+ * tokens stay apart: collapseCssContent joins them into the text they paint.
  * @param {Element} node
- * @param {CSSStyleDeclaration} ps - the pseudo's computed style
- * @param {{get:Function, getStack:Function}} baseCtx
- * @param {WeakMap<Element, Map<string, number>>} siblingCounters - per-parent overrides, on the session
- * @returns {{ text: string, incs: Array<{name:string,num:number|undefined}>, derived?: {get:Function, getStack:Function} }}
- *   `derived` is set whenever `incs` is non-empty
+ * @param {string} raw - the pseudo's computed `content`
+ * @param {string} pseudo - '::before' or '::after'
+ * @param {{get:Function, getStack:Function}} counterCtx
+ * @returns {string}
  */
-function resolvePseudoContentAndIncs(node, ps, baseCtx, siblingCounters) {
-  let raw = ps.content
-  if (!raw || raw === 'none' || raw === 'normal') return { text: '', incs: [] }
-  raw = stripContentAltText(raw)
-  raw = resolveQuoteKeywords(raw, node)
-  const inc = ps.counterIncrement
-  if (!hasCounters(raw) && (!inc || inc === 'none')) return { text: collapseCssContent(raw), incs: [] }
-
-  // 1) sibling overrides
-  const baseWithSiblings = withSiblingOverrides(node, baseCtx, siblingCounters)
-
-  // 2) derive (applies the pseudo's reset/increment)
-  const derived = deriveCounterCtxForPseudo(node, ps, baseWithSiblings)
-
-  // 3) resolve counter()/counters()
-  let resolved = hasCounters(raw)
-    ? resolveCountersInContent(raw, node, derived)
-    : raw
-
-  // 4) collapse tokens ("1" and "." become "1.")
-  const text = collapseCssContent(resolved)
-  return { text, incs: derived.incs || [], derived }
+function expandContent(node, raw, pseudo, counterCtx) {
+  if (!raw || raw === 'none' || raw === 'normal') return ''
+  raw = resolveAttrCalls(stripContentAltText(raw), node)
+  return hasCounters(raw) ? resolveCountersInContent(raw, node, counterCtx, pseudo) : raw
 }
 
 /**
@@ -416,10 +332,6 @@ export async function inlinePseudoElements(source, clone, sessionCache, options,
     if (canSkipPseudoWalk(source, sessionCache)) return
   }
 
-  // Sibling-counter overrides live on the session, not a module global: a concurrent capture
-  // wiped the global mid-walk through an epoch bump.
-  if (!sessionCache.siblingCounters) sessionCache.siblingCounters = new WeakMap()
-
   // Lazy: the whole-document counter walk runs only once a pseudo declares a counter.
   if (!sessionCache.counterCtx) {
     sessionCache.counterCtx = lazyCounterContext(source.ownerDocument || document, sessionCache)
@@ -444,12 +356,16 @@ export async function inlinePseudoElements(source, clone, sessionCache, options,
       if (gate === '') continue
       try { if (!source.matches(gate)) continue } catch { /* unparsable at match time, so probe */ }
     }
-    // The first-letter pass rewrites a non-blank text child of the clone; with none there is
-    // nothing to wrap, so the style probe is skipped.
-    let textNode = null
+    // The first-letter pass wraps a letter of the clone's own text. The letter can be further in
+    // (`<p><strong>Note`), or come from a ::before, which only the browser can find: those get
+    // the rule itself. With no gate to ask, a node without text of its own is not probed.
+    let textNode = null, leads = true
     if (pseudo === '::first-letter') {
-      for (let n = clone.firstChild; n && !textNode; n = n.nextSibling) if (n.nodeType === 3 && n.data.trim()) textNode = n
-      if (!textNode) continue
+      for (let n = clone.firstChild; n && !textNode; n = n.nextSibling) {
+        if (n.nodeType === 3 && n.data.trim()) textNode = n
+        else if (n.nodeType === 1 && !(n.hasAttribute('data-snapdom-pseudo') && !n.textContent.trim())) leads = false
+      }
+      if (!textNode && (gate === null || leads)) continue
     }
     try {
       const style = getStyle(source, pseudo)
@@ -507,6 +423,11 @@ export async function inlinePseudoElements(source, clone, sessionCache, options,
           boxDiff('marginTop') || boxDiff('marginRight') ||
           boxDiff('marginBottom') || boxDiff('marginLeft')
         if (!isMeaningful) continue
+        // Pinned by `__tests__/module.pseudo.firstLetter.test.js`.
+        if (!leads) {
+          emitScopedPseudoRule(source, clone, sessionCache, gate, pseudo, FIRST_LETTER_PROPS)
+          continue
+        }
 
         const text = textNode.textContent
         // Leading white space is not part of ::first-letter and does not stop it (CSS Pseudo
@@ -538,8 +459,10 @@ export async function inlinePseudoElements(source, clone, sessionCache, options,
       const rawContent = content ?? ''
 const isNoExplicitContent =
   rawContent === '' || rawContent === 'none' || rawContent === 'normal'
-const { text: cleanContent, incs, derived } =
-  resolvePseudoContentAndIncs(source, style, counterCtx, sessionCache.siblingCounters)
+let expanded = expandContent(source, content, pseudo, counterCtx)
+const quoted = resolveQuotes(expanded, source, pseudo)
+expanded = quoted ?? expanded
+const cleanContent = collapseCssContent(expanded)
 
       const bg = style.backgroundImage
       const bgColor = style.backgroundColor
@@ -579,15 +502,7 @@ const hasExplicitContent = !isNoExplicitContent && cleanContent !== ''
         hasExplicitContent || hasBg || hasBgColor || hasBorder || hasTransform || hasLayoutBox ||
         hasShadow || hasOutline
 
-      if (!shouldRender) {
-        // Even with no box rendered, a pseudo that had increments must propagate to siblings
-        if (incs && incs.length && source.parentElement) {
-          const map = sessionCache.siblingCounters.get(source.parentElement) || new Map()
-          for (const { name } of incs) if (name) map.set(name, derived.get(source, name))
-          sessionCache.siblingCounters.set(source.parentElement, map)
-        }
-        continue
-      }
+      if (!shouldRender) continue
 
       // SVG-as-<img> gives system-ui other metrics, so pseudo text like ' Pro' can wrap a host
       // that is one line live: host AND span get nowrap. Not off the host's line (#516): a
@@ -742,18 +657,21 @@ const hasExplicitContent = !isNoExplicitContent && cleanContent !== ''
         hasContent2 || hasBg || hasBgColor || hasBorder || hasTransform || hasLayoutBox ||
         hasShadow || hasOutline
 
-      // Before inserting: when the pseudo incremented anything, propagate the final value to siblings
-      if (incs && incs.length && source.parentElement) {
-        const map = sessionCache.siblingCounters.get(source.parentElement) || new Map()
-        for (const { name } of incs) {
-          if (!name) continue
-          const finalVal = derived.get(source, name)
-          map.set(name, finalVal)
-        }
-        sessionCache.siblingCounters.set(source.parentElement, map)
-      }
-
       if (!hasVisibleBox) continue
+
+      // The clone's own pseudo takes the declarations, through a scoped rule, in two cases.
+      // Nothing inside an <input> renders, and the usual checkbox or radio is `appearance: none`
+      // with its mark in ::after: every one came out unchecked. And the quotes resolveQuotes leaves
+      // to the browser. The rest stay a <span>, which is all the PDF and Vector plugins read.
+      // Pinned by `__tests__/module.pseudo.input.test.js` and
+      // `__tests__/module.pseudo.contentTokens.test.js`.
+      if (clone.localName === 'input' || quoted === null) {
+        const image = pseudoEl.querySelector('img')
+        const drawn = image ? `url("${image.src}")` : masked ? JSON.stringify(pseudoEl.textContent) : contentList(expanded)
+        addScopedRule(clone, sessionCache, pseudo, `${key};${pseudoEl.style.cssText};content:${drawn}`)
+        sessionCache.styleMap.delete(pseudoEl)
+        continue
+      }
 
       // #359: mark parent so we can suppress native ::before/::after in cloned <style> (avoids double render)
       if (pseudo === '::before') {

@@ -125,7 +125,6 @@ export function createCaptureSession(options = {}, retained = null) {
  * @property {string} pseudoCSS - scoped ::marker and ::first-line rules
  * @property {number} pseudoRuleSeq
  * @property {object|null} counterCtx
- * @property {WeakMap<Element, Map<string, number>>|null} siblingCounters
  * @property {boolean} usesPlaceholder
  *
  * Style memos (styles.js).
@@ -176,7 +175,6 @@ export function createClonePass(run, options, nodeMap) {
     pseudoCSS: '',
     pseudoRuleSeq: 0,
     counterCtx: null,
-    siblingCounters: null,
     usesPlaceholder: false,
     scan: null,
     scanEnv: null,
