@@ -87,7 +87,9 @@ export function identityFor(el, st) {
     pid = el.getRootNode() === (el.ownerDocument || document) ? 'R' : -1
   } else if (parent) {
     pid = st.ids.get(parent)
-    if (pid === undefined) pid = -1
+    // Rules of a shadow sheet reach the host's light children too (`::slotted(:first-child)`).
+    const root = st.pass.shadowScopes && parent.shadowRoot
+    if (pid === undefined || (root && !st.pass.shadowShare?.has(root))) pid = -1
   } else {
     // The top of a shadow tree chains to its host and to the roots holding the same CSS text
     // (clone.js), when that text cannot split twins (SHADOW_SPLIT_RE) and nothing is hovered,
@@ -117,6 +119,12 @@ export function identityFor(el, st) {
       attrs = parts.join('\u0001')
     }
   }
+  // Direction read off the text (`dir="auto"`, always for <bdi>): nothing in the identity says
+  // which way it went, here or below. Pinned by __tests__/module.styles.identityShare.test.js.
+  if ((attrs && el.dir === 'auto') || el.localName === 'bdi') {
+    st.ids.set(el, -1)
+    return -1
+  }
   const key = pid + '|' + el.tagName + '|' + attrs
   id = st.intern.get(key)
   if (id === undefined) {
@@ -126,6 +134,9 @@ export function identityFor(el, st) {
   st.ids.set(el, id)
   return id
 }
+
+/** Elements the UA sheet, or their own `align`, gives auto margins. */
+const UA_AUTO_MARGIN = /^(?:hr|dialog|table)$/
 
 /** The identity's re-read list, built on its first twin and kept on `rec.rr`; a twin's
  *  re-read values are all that tells its key from another twin's. A used value missing here
@@ -153,7 +164,8 @@ export function shareLists(rec, el, st) {
   // from the root's own CSS text when the clone grouped it (clone.js).
   const shadow = st.pass.shadowShare?.get(el.getRootNode())
   // margin and padding resolve % to used px, so they re-read only when made unstable.
-  const rrM = shadow || !!scan.marginUnstable || (inlineUnstable && /margin/i.test(attr))
+  // The UA sheet centers a few boxes with auto margins, which no author rule tells.
+  const rrM = shadow || !!scan.marginUnstable || (inlineUnstable && /margin/i.test(attr)) || UA_AUTO_MARGIN.test(el.localName)
   const rrP = shadow || !!scan.paddingUnstable || (inlineUnstable && /padding/i.test(attr))
   const rrG = stored.display !== undefined && stored.display.includes('grid')
   // `none` cannot hide a % translate.

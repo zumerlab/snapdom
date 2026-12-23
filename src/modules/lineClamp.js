@@ -52,6 +52,8 @@ export function lineClampTree(el, clipRect) {
     for (let c = node.firstElementChild; c; c = c.nextElementSibling) walk(c)
   }
   walk(el)
+  if (!clamps.length && !cuts.length) return NONE
+  const keepSelection = holdSelection(el.ownerDocument)
   const undos = clamps.length ? bakeClamps(clamps) : []
   const open = []
   for (let i = 0; i < cuts.length; i += 2) {
@@ -61,8 +63,35 @@ export function lineClampTree(el, clipRect) {
   if (open.length) undos.push(...bakeCuts(open))
   // A preformatted box can take both cuts. Undo its horizontal cut first so
   // undoText recognizes the multiline cut as our own, not an edit by the page.
+  const putSelectionBack = keepSelection()
   return () => {
     for (let i = undos.length - 1; i >= 0; i--) undos[i]()
+    putSelectionBack()
+  }
+}
+
+/**
+ * Writing a text node moves every selection boundary inside it to offset 0, so a capture on a
+ * timer collapsed what the user was selecting, or their caret. Call before the writes, call the
+ * result after them, and that result once the text is back. A selection the user moved
+ * meanwhile stays as they left it.
+ * Pinned by `__tests__/module.lineClamp.selection.test.js`.
+ * @param {Document} doc
+ * @returns {() => () => void}
+ */
+function holdSelection(doc) {
+  const sel = doc.getSelection()
+  const read = () => [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset]
+  if (!sel?.rangeCount) return () => NONE
+  const was = read()
+  return () => {
+    const moved = read()
+    if (moved.every((v, i) => v === was[i])) return NONE
+    return () => {
+      const now = read()
+      const [a, ao, f, fo] = was
+      if (now.every((v, i) => v === moved[i]) && ao <= a.length && fo <= f.length) sel.setBaseAndExtent(a, ao, f, fo)
+    }
   }
 }
 
@@ -165,6 +194,8 @@ function ellipsisCut(el, cs) {
   // Mutates the live element's text nodes in place (never textContent, #485).
   const text = textNodeWriter(el)
   const original = text.text
+  // Preformatted lines are cut one by one, and one cut for all of them kept only the first.
+  if (cs.whiteSpace === 'pre' && original.includes('\n')) return null
   const n = original.length
   // The browser cuts at the line's END edge and keeps what sits at its start edge. Text
   // running against the box's direction (Arabic in an LTR box) shows its LOGICAL END there,
@@ -370,12 +401,16 @@ function startsWithLogicalEnd(el, cs, nodes) {
   return Math.abs(tail.left - edge) < Math.abs(head.left - edge)
 }
 
-/** `-webkit-line-clamp` or `line-clamp` as a positive integer, 0 when neither is set. */
+/** Displays a vertical `-webkit-box` reads back as: its own in WebKit, a flow root elsewhere. */
+const CLAMP_BOX = /^(?:-webkit-(?:inline-)?box|flow-root|inline-block)$/
+
+/** The lines `-webkit-line-clamp` or `line-clamp` leaves, 0 when neither applies. The prefixed
+ *  one clamps only a vertical `-webkit-box`: a leftover on a plain block cut text the page
+ *  shows whole. */
 function getClamp(cs) {
-  let v = cs.getPropertyValue('-webkit-line-clamp') || cs.getPropertyValue('line-clamp')
-  v = (v || '').trim()
-  const n = parseInt(v, 10)
-  return Number.isFinite(n) && n > 0 ? n : 0
+  const n = parseInt(cs.getPropertyValue('-webkit-line-clamp'), 10)
+  if (n > 0) return cs.webkitBoxOrient === 'vertical' && CLAMP_BOX.test(cs.display) ? n : 0
+  return parseInt(cs.getPropertyValue('line-clamp'), 10) || 0
 }
 
 /** Line height from CSS alone, the fallback when the one-glyph probe measured nothing: px as

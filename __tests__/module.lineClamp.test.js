@@ -37,6 +37,8 @@ describe('lineClamp', () => {
 
   it('clamps text and returns undo when content overflows', () => {
     const div = document.createElement('div')
+    div.style.display = '-webkit-box'
+    div.style.webkitBoxOrient = 'vertical'
     div.style.webkitLineClamp = '2'
     div.style.lineHeight = '20px'
     div.style.fontSize = '16px'
@@ -231,6 +233,8 @@ describe('lineClampTree (#386)', () => {
     const outer = document.createElement('div')
     outer.style.width = '200px'
     const inner = document.createElement('div')
+    inner.style.display = '-webkit-box'
+    inner.style.webkitBoxOrient = 'vertical'
     inner.style.webkitLineClamp = '2'
     inner.style.lineHeight = '20px'
     inner.style.fontSize = '16px'

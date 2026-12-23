@@ -724,6 +724,12 @@ function fontStamp(doc) {
   return `${set.size}|${n}`
 }
 
+/** Whether a block's lines sit side by side in columns, its own or an ancestor's. */
+function inColumns(root) {
+  const cs = getStyle(root)
+  return root.getClientRects().length > 1 || (cs.columnCount || 'auto') !== 'auto' || (cs.columnWidth || 'auto') !== 'auto'
+}
+
 /**
  * Why an inline formatting context's lines could break differently in the clone, or '' when
  * every line keeps more room on both sides of its break than the engine can drift. The reason
@@ -1189,6 +1195,8 @@ export function freezeLineBreaks(fo, clone, nodeMap, liveDoc, risk = null) {
   const todo = []
   for (const ifc of todoCtx) {
     if (risk && !judge(ifc, c)) continue
+    // Two lines at one height are read as one line, so a pin took a whole column.
+    if (ifc.root && inColumns(ifc.root)) continue
     for (const { prev, run, gap, seam } of ifc.links) {
       if (measure(prev, range) && measure(run, range) && sameLine(prev.end, run.start)) {
         prev.after = true

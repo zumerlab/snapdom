@@ -343,6 +343,27 @@ describe.skipIf(!ZOOMS)('the svg engine under the layout zoom', () => {
     expect(await inkLines(box, { plugins: [drifted(2)] })).toBe(lines)
   })
 
+  it.each([
+    ['its own', `<div style="columns:2;column-gap:20px;width:320px;background:#fff;color:#000;${FONT}">${LONG}</div>`],
+    ['an ancestor\'s', `<div style="columns:2;column-gap:20px;width:320px;background:#fff;color:#000;${FONT}"><p style="margin:0">${LONG}</p></div>`],
+  ])('leaves the lines of a paragraph in columns alone, %s', async (_, html) => {
+    // A line of the second column is as high as one of the first, so one pin took both and
+    // the text it pushed out was lost.
+    const el = mount(html)
+    const ink = async () => {
+      const canvas = await (await snapdom(el, { cache: 'disabled', burst: false, scale: 1, dpr: 1 })).toCanvas()
+      const { data, width } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
+      const columns = [0, 0]
+      for (let i = 0; i < data.length; i += 4) if (data[i] < 120) columns[(i / 4) % width < width / 2 ? 0 : 1]++
+      return columns
+    }
+    const [left, right] = await ink()
+    stubHiDPI(HIDPI)
+    const [l, r] = await ink()
+    expect(l / left).toBeCloseTo(1, 0.5)
+    expect(r / right).toBeCloseTo(1, 0.5)
+  })
+
   it('serializes the pins but leaves them out of the clone the stages keep', async () => {
     const p = mount(`<p style="${PARA}">${LONG}</p>`)
     snug(p)

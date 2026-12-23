@@ -237,4 +237,26 @@ describe('identity share — layout re-read narrowing', () => {
   it('positioned twins still re-read their offsets, used px per box', async () => {
     await byteIdentical(twinFixture('position:relative;top:10%;left:5%;inset-inline-end:7%'))
   })
+
+  it('direction read off the text tells twins apart, and what is inside them', async () => {
+    const row = (text) => `<div dir="auto" style="width:300px;height:20px;background:#fff"><i style="display:block;width:20px;height:20px;background:rgb(255,0,0)"></i>${text}</div>`
+    const el = mount(row('hello') + row('שלום') + row('hello'), '')
+    expect([await px(el, 10 / 300, 10 / 60), await px(el, 290 / 300, 30 / 60), await px(el, 10 / 300, 50 / 60)])
+      .toEqual(['255,0,0', '255,0,0', '255,0,0'])
+  })
+
+  it('an <hr> with a width is centered in its own cell', async () => {
+    // Its auto margins are the UA sheet's, which no scan reads.
+    const cell = '<div><hr style="width:50px;height:20px;border:0;background:rgb(255,0,0)"></div>'
+    const el = mount(`<section style="display:grid;grid-template-columns:100px 200px;width:300px">${cell.repeat(2)}</section>`)
+    expect([await px(el, 50 / 300, 0.5), await px(el, 200 / 300, 0.5), await px(el, 150 / 300, 0.5)])
+      .toEqual(['255,0,0', '255,0,0', '0,0,0'])
+  })
+
+  it('a ::slotted rule tells the light children of a host apart, and what is inside them', async () => {
+    const child = '<div class="sl"><b>x</b></div>'
+    const el = mount(`<section>${child.repeat(2)}</section>`, '.sl b{display:block;width:100px;height:20px;background:currentColor;font-size:0}')
+    el.firstChild.attachShadow({ mode: 'open' }).innerHTML = '<style>::slotted(*){color:rgb(0,0,255)}::slotted(:first-child){color:rgb(255,0,0)}</style><slot></slot>'
+    expect([await px(el, 0.5, 0.25), await px(el, 0.5, 0.75)]).toEqual(['255,0,0', '0,0,255'])
+  })
 })

@@ -1026,7 +1026,17 @@ export function inlineAllStyles(source, clone, sessionOrCtx, opts) {
 
   // Asked once per capture, on its ctx: per node the check cost the 1,506-node table 0.3 ms.
   ctx.safari ??= isSafari()
-  if (ctx.safari) strokedTextShadowToFilter(source, clone, pre)
+  if (ctx.safari) {
+    strokedTextShadowToFilter(source, clone, pre)
+    // WebKit measures the offsets of a `position-area` box from its containing block, the
+    // other engines from the area. Where they already say where the box is, the area would move
+    // the clone a second time. Pinned by __tests__/core.capture.containment.test.js.
+    const area = snap['position-area']
+    const at = (side) => parseFloat(snap[side]) + (parseFloat(snap['margin-' + side]) || 0)
+    if (area && area !== 'none' && Math.abs(at('top') - source.offsetTop) < 1 && Math.abs(at('left') - source.offsetLeft) < 1) {
+      clone.style.setProperty('position-area', 'none')
+    }
+  }
 
   if (clone.style?.length && snap['box-sizing'] === 'border-box' &&
       pre.getPropertyValue('box-sizing') !== 'border-box') syncInlineBorderBox(source, clone, snap)
