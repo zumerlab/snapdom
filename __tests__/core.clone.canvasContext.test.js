@@ -51,4 +51,21 @@ describe('capturing a canvas the page has not initialized', () => {
     // and the source keeps working
     expect(canvas.getContext('2d')).not.toBeNull()
   })
+
+  it('leaves one with no size yet free to take any context', async () => {
+    const { el, canvas } = host((c) => { c.width = c.height = 0 })
+    await snapdom.toCanvas(el, { embedFonts: false, scale: 1, dpr: 1, burst: false })
+    canvas.width = canvas.height = 4
+    expect(canvas.getContext('bitmaprenderer')).not.toBeNull()
+  })
+
+  it('reads one drawn from a worker', async () => {
+    const { el, canvas } = host(null)
+    const ctx = canvas.transferControlToOffscreen().getContext('2d')
+    ctx.fillStyle = 'rgb(255,0,0)'
+    ctx.fillRect(0, 0, 60, 40)
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const shot = await snapdom.toCanvas(el, { embedFonts: false, scale: 1, dpr: 1, burst: false })
+    expect([...shot.getContext('2d').getImageData(20, 20, 1, 1).data]).toEqual([255, 0, 0, 255])
+  })
 })

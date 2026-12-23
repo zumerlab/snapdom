@@ -344,7 +344,8 @@ export async function prepareClone(element, options = {}, session = createCaptur
     // viewport's, which a clip rect already encodes and a full capture does not show (the top
     // of the page went missing and the bottom came out blank). Other roots need their wrapper.
     if (originalNode === element && element === element.ownerDocument.scrollingElement) continue
-    if (originalNode.scrollLeft || originalNode.scrollTop) scrolledPairs.push([cloneNode, originalNode])
+    // An <input> carries its scroll as an indent (deepClone).
+    if ((originalNode.scrollLeft || originalNode.scrollTop) && originalNode.localName !== 'input') scrolledPairs.push([cloneNode, originalNode])
   }
   const view = element.ownerDocument.defaultView
   const pageScrolled = element === element.ownerDocument.body && view && (view.scrollX || view.scrollY)

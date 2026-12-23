@@ -163,7 +163,7 @@ export function cloneTextWithSelection(textNode, ctx) {
 const px = (value) => Number.parseFloat(value) || 0
 
 /** Text-layout properties the hidden twin must share with the field it measures. */
-const TEXT_LAYOUT_PROPS = [
+export const TEXT_LAYOUT_PROPS = [
   'font-family',
   'font-size',
   'font-weight',

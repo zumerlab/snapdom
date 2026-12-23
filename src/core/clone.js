@@ -32,9 +32,14 @@ import {
 } from '../utils/clone.helpers.js'
 import { edgeMargin } from '../utils/capture.helpers.js'
 import { isFirefox, isSafari, nextFrame } from '../utils/browser.js'
-import { cloneTextWithSelection, inlineTextFieldSelection } from '../modules/selection.js'
+import { cloneTextWithSelection, inlineTextFieldSelection, TEXT_LAYOUT_PROPS } from '../modules/selection.js'
 import { isInternalNode } from '../utils/ownership.js'
 import { sessionWarn } from '../utils/debug.js'
+
+/** What a scrolled <textarea>'s stand-in takes from it by name: its style key leaves out what
+ *  the UA gives every <textarea>, and the stand-in is a <div>. */
+const FIELD_BOX_PROPS = [...TEXT_LAYOUT_PROPS, 'color', '-webkit-text-fill-color', 'background-color', 'display', 'vertical-align',
+  ...['top', 'right', 'bottom', 'left'].flatMap((side) => [`padding-${side}`, `border-${side}-width`, `border-${side}-style`, `border-${side}-color`])]
 
 // #535: what an author rule can set on an SVG shape besides paint, per tag. Shapes get no
 // style snapshot (NO_DEFAULTS_TAGS keeps LeaderLine's attributes), so deepClone copies these.
@@ -399,6 +404,21 @@ function clearImageHandlers(img) {
   img.removeAttribute('onerror')
 }
 
+/** cloneNode(false), except for two kinds of name. The copy of a custom element ran the page's
+ *  constructor once more per capture; copied in a document with no registry, it does not. A name
+ *  with a colon (`<o:p>`, pasted from Word) is an undeclared prefix in XML and the SVG failed to
+ *  decode. Pinned by `__tests__/core.clone.elementNames.test.js`. */
+function cloneBare(node) {
+  if (!/[-:]/.test(node.localName)) return node.cloneNode(false)
+  const doc = node.ownerDocument
+  if (!node.localName.includes(':')) {
+    return doc.adoptNode(doc.createElement('template').content.ownerDocument.importNode(node, false))
+  }
+  const clone = doc.createElementNS(node.namespaceURI, node.localName.replace(/:/g, '-'))
+  for (const attr of node.attributes) clone.setAttributeNode(attr.cloneNode())
+  return clone
+}
+
 // These copies skip the form and media handlers. Never give a detached player a
 // source in the first place: it can autoplay even without being mounted.
 function cloneShell(node) {
@@ -409,7 +429,7 @@ function cloneShell(node) {
     }
     return shell
   }
-  const shell = node.cloneNode(false)
+  const shell = cloneBare(node)
   if (isPasswordInput(node)) {
     shell.value = ''
     shell.removeAttribute('value')
@@ -954,7 +974,7 @@ export async function deepClone(node, sessionCache, options) {
 
   let clone
   try {
-    clone = node.cloneNode(false)
+    clone = cloneBare(node)
     resolveCSSVars(node, clone)
     sessionCache.nodeMap.set(clone, node)
     if (node.tagName === 'IMG') {
@@ -1044,11 +1064,37 @@ export async function deepClone(node, sessionCache, options) {
     const { width, height } = getUnscaledDimensions(node)
     const w = width || node.getBoundingClientRect().width || 0
     const h = height || node.getBoundingClientRect().height || 0
-    if (w) clone.style.width = `${w}px`
-    if (h) clone.style.height = `${h}px`
-    // Those are border-box sizes; on a content-box textarea the padding and border were
-    // added again and the field wrapped out of a tight row (#528).
-    if (w || h) clone.style.boxSizing = 'border-box'
+    // A field in the SVG shows its text from the start. A box with the text in it takes the
+    // scroll like any other scroller (wrapScrolledClone).
+    // Pinned by __tests__/core.clone.scrolledFields.test.js.
+    const scrolled = node.scrollTop || node.scrollLeft
+    if (scrolled) {
+      const box = document.createElement('div')
+      box.style.cssText = clone.style.cssText
+      sessionCache.nodeMap.set(box, node)
+      clone = box
+    }
+    // After the style pass: where it cannot rule out an !important rule it writes the computed
+    // width over the inline one, and a content-box field came out short by its padding.
+    applyInputVisual = () => {
+      const cs = getStyle(node)
+      if (scrolled) {
+        for (const prop of FIELD_BOX_PROPS) clone.style.setProperty(prop, cs.getPropertyValue(prop))
+        // WebKit paints its own border in grey and computes it black.
+        if (isSafari() && sessionCache.styleMap.get(clone)?.includes('border:revert')) clone.style.borderColor = '#999'
+        clone.style.whiteSpace = cs.whiteSpace === 'nowrap' ? 'pre' : 'pre-wrap'
+        clone.style.overflowWrap = 'break-word'
+        // The text wraps beside a scrollbar that takes room.
+        const bar = node.offsetWidth - node.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth)
+        const side = cs.direction === 'rtl' ? 'paddingLeft' : 'paddingRight'
+        if (bar >= 1) clone.style[side] = `${parseFloat(cs[side]) + bar}px`
+      }
+      if (w) clone.style.width = `${w}px`
+      if (h) clone.style.height = `${h}px`
+      // Those are border-box sizes; on a content-box textarea the padding and border were
+      // added again and the field wrapped out of a tight row (#528).
+      if (w || h) clone.style.boxSizing = 'border-box'
+    }
   }
   if (isInput) {
     const type = (node.type || 'text').toLowerCase()
@@ -1057,7 +1103,7 @@ export async function deepClone(node, sessionCache, options) {
     // way to show an INDETERMINATE checkbox anywhere: the state is a DOM property XMLSerializer
     // cannot emit, so a native clone paints unchecked (dark pixels on a 30px box, unchecked /
     // indeterminate: chromium 116 / 116, webkit 10 / 10).
-    if (isCheckboxOrRadio && (isFirefox() || node.indeterminate)) {
+    if (isCheckboxOrRadio && (isFirefox() || node.indeterminate) && getStyle(node).appearance !== 'none') {
       const { el: replacement, applyVisual } = createCheckboxRadioReplacement(node)
       sessionCache.nodeMap.set(replacement, node)
       applyInputVisual = applyVisual
@@ -1101,7 +1147,7 @@ export async function deepClone(node, sessionCache, options) {
       clone.value = shown
       clone.setAttribute('value', shown)
       /* c8 ignore stop */
-    } else {
+    } else if (type !== 'file') { // a file input's value cannot be assigned: the write throws
       // Password only, because the mask is fidelity-NEUTRAL (see isPasswordInput). Plain-text
       // values are captured as-is; redacting them is the `redactInputs` plugin's job.
       const safeValue = isPasswordInput(node) ? maskValue(node.value) : node.value
@@ -1110,6 +1156,12 @@ export async function deepClone(node, sessionCache, options) {
       if (safeValue || node.hasAttribute('value')) {
         clone.value = safeValue
         clone.setAttribute('value', safeValue)
+      }
+      // One line of text scrolls by its indent, toward the start in both directions.
+      if (node.scrollLeft) {
+        applyInputVisual = () => {
+          clone.style.setProperty('text-indent', `${(parseFloat(getStyle(node).textIndent) || 0) - Math.abs(node.scrollLeft)}px`)
+        }
       }
       if (node.checked !== void 0) {
         clone.checked = node.checked
@@ -1325,7 +1377,7 @@ export async function deepClone(node, sessionCache, options) {
   // assigning here replaces them with the live value. Moved up beside the other textarea code,
   // it shows the content twice (core.clone.textarea.test.js: "expected 2 to be 1").
   // Test against null: '' is a real value, and `if (value)` leaks the default back.
-  if (pendingTextAreaValue !== null && isTag(clone, 'textarea')) {
+  if (pendingTextAreaValue !== null) {
     clone.textContent = pendingTextAreaValue
   }
   // The CSS mask protects pixels, but the SVG also carries the text itself. Each
@@ -1397,6 +1449,9 @@ async function cloneIframe(node, sessionCache, options) {
  * @returns {boolean}
  */
 export function isBlankCanvas(node) {
+  // drawImage throws on a canvas with no area, which read as drawn, and the probe that follows
+  // gave it the context the page had yet to ask for.
+  if (!node.width || !node.height) return true
   try {
     const w = Math.max(1, Math.min(32, node.width))
     const h = Math.max(1, Math.min(32, node.height))
@@ -1451,30 +1506,31 @@ function clearsEachFrame(node) {
   }
 }
 
-/** <canvas> to <img>. The read order is the point: pixels before any context, so an
- *  uninitialized canvas keeps its mode, and a WebGL frame inside the frame that drew it (#480). */
-async function cloneCanvas(node, sessionCache, options) {
-  // Safari-safe snapshot: poke + rAF + retry + scratch fallback
-  let url = ''
+/** The pixels of a canvas as a PNG data: URL. The read order is the point: pixels before any
+ *  context, so an uninitialized canvas keeps its mode, and a WebGL frame inside the frame that
+ *  drew it (#480). Pinned by __tests__/core.clone.canvasContext.test.js. */
+async function readCanvas(node) {
+  // No area, no pixels: a chart mounted before its size is known.
+  if (!node.width || !node.height) return ''
+  // Read the canvas BEFORE asking for a context: getContext('2d') on an uninitialized canvas
+  // CREATES one and fixes its mode, so the page's later getContext('webgl') returns null.
+  // isBlankCanvas reads through a scratch canvas, which binds nothing. A canvas with content
+  // already has a context, so getContext is then safe: the 2d one, or null for WebGL/WebGPU.
+  let blank = isBlankCanvas(node)
+  if (blank) {
+    // A WebGL/WebGPU canvas with preserveDrawingBuffer:false is cleared once the frame
+    // composites, so a read from a click handler is transparent; rAF resumes inside the
+    // frame, after the app renders, with the buffer intact (#480). A canvas nobody drew into
+    // stays blank and never gets the poke that would lock it.
+    await nextFrame()
+    blank = isBlankCanvas(node)
+  } else if (clearsEachFrame(node)) {
+    // The same frame, for an opaque one: a WebGL canvas made with alpha:false clears to
+    // opaque black, not to transparent, so it read as drawn and the capture took the black
+    // (d-plugin-webgl-live-dom's WebGL panel, Chromium and Firefox).
+    await nextFrame()
+  }
   try {
-    // Read the canvas BEFORE asking for a context: getContext('2d') on an uninitialized canvas
-    // CREATES one and fixes its mode, so the page's later getContext('webgl') returns null.
-    // isBlankCanvas reads through a scratch canvas, which binds nothing. A canvas with content
-    // already has a context, so getContext is then safe: the 2d one, or null for WebGL/WebGPU.
-    let blank = isBlankCanvas(node)
-    if (blank) {
-      // A WebGL/WebGPU canvas with preserveDrawingBuffer:false is cleared once the frame
-      // composites, so a read from a click handler is transparent; rAF resumes inside the
-      // frame, after the app renders, with the buffer intact (#480). A canvas nobody drew into
-      // stays blank and never gets the poke that would lock it.
-      await nextFrame()
-      blank = isBlankCanvas(node)
-    } else if (clearsEachFrame(node)) {
-      // The same frame, for an opaque one: a WebGL canvas made with alpha:false clears to
-      // opaque black, not to transparent, so it read as drawn and the capture took the black
-      // (d-plugin-webgl-live-dom's WebGL panel, Chromium and Firefox).
-      await nextFrame()
-    }
     // WebKit needs a frame for the 2D poke to materialize the backing store. Elsewhere
     // toDataURL is synchronous, and a frame (>=16ms) per canvas would cost N frames for N charts.
     let ctx = null
@@ -1483,27 +1539,29 @@ async function cloneCanvas(node, sessionCache, options) {
       try { ctx && ctx.getImageData(0, 0, 1, 1) } catch { }
       if (isSafari()) await nextFrame()
     }
-
+    let url = node.toDataURL('image/png')
+    if (url && url !== 'data:,') return url
+    // quick retry
+    try { ctx && ctx.getImageData(0, 0, 1, 1) } catch { }
+    await nextFrame()
     url = node.toDataURL('image/png')
+    if (url && url !== 'data:,') return url
+  } catch {
+    // A canvas drawn from a worker (transferControlToOffscreen) refuses a context and a read,
+    // not a copy. A tainted one throws again below.
+  }
+  const copy = document.createElement('canvas')
+  copy.width = node.width
+  copy.height = node.height
+  copy.getContext('2d').drawImage(node, 0, 0)
+  return copy.toDataURL('image/png')
+}
 
-    if (!url || url === 'data:,') {
-      // quick retry
-      try { ctx && ctx.getImageData(0, 0, 1, 1) } catch { }
-      await nextFrame()
-      url = node.toDataURL('image/png')
-
-      // last resort: copy into a scratch canvas and read from there
-      if (!url || url === 'data:,') {
-        const scratch = document.createElement('canvas')
-        scratch.width = node.width
-        scratch.height = node.height
-        const sctx = scratch.getContext('2d')
-        if (sctx) {
-          sctx.drawImage(node, 0, 0)
-          url = scratch.toDataURL('image/png')
-        }
-      }
-    }
+/** <canvas> to <img>. */
+async function cloneCanvas(node, sessionCache, options) {
+  let url = ''
+  try {
+    url = await readCanvas(node)
   } catch (e) {
     // A canvas that drew a non-CORS image (an OpenLayers map's tiles) is tainted and renders
     // blank. Warn: a throw failed the whole capture in 1.9.8, and quiet it reads as our bug.

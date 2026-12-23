@@ -447,10 +447,14 @@ export async function rasterizeIframe(iframe, sessionCache, options) {
     throw new Error('Iframes are only captured through snapdom(el).')
   }
 
-  // The parent decides the scale. No clip: 'viewport' would resolve against the frame's window.
+  // `backgroundColor` is the output's paper: painted here it hid what the page shows through a
+  // transparent frame. A light frame on a dark page has a white canvas of its own.
+  const backgroundColor = usesDarkScheme(frame, iframe.ownerDocument) && !usesDarkScheme(getComputedStyle(doc.documentElement), doc) ? '#fff' : null
+
+  // Rastered at the output's scale. No clip: 'viewport' would resolve against the frame's window.
   // `__pinned` captures at the pinned viewport, not scrollHeight (#449). `__styleShare` passes
   // the parent's verdict down.
-  const nested = { ...options, scale: 1, clip: null, __pinned: true, __styleShare: sessionCache.styleShare }
+  const nested = { ...options, scale: Math.max(1, options.scale || 1), backgroundColor, clip: null, __pinned: true, __styleShare: sessionCache.styleShare }
 
   // Pin the viewport so the body background fills the content box (400x110 became 400x150).
   const unpin = pinIframeViewport(doc, contentWidth, contentHeight)
@@ -584,10 +588,11 @@ function controlBox(node, type) {
   }
   const size = range ? 0 : Math.min(w, h)
 
-  // #311: preserve original vertical-align so the replacement doesn't shift inline layout
+  // #311: preserve original vertical-align so the replacement doesn't shift inline layout. A
+  // control the page made a block stays one, or a column of them came out as a row.
   const box = document.createElement('div')
   box.setAttribute('data-snapdom-input-replacement', type)
-  box.style.cssText = `display:inline-block;vertical-align:${cs?.verticalAlign || 'middle'};flex-shrink:0;line-height:0;`
+  box.style.cssText = `display:${!cs?.display || cs.display === 'inline' ? 'inline-block' : cs.display};vertical-align:${cs?.verticalAlign || 'middle'};flex-shrink:0;line-height:0;`
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.setAttribute('width', String(w))
   svg.setAttribute('height', String(h))
