@@ -19,6 +19,8 @@
  *  - :hover ................ scoped document/shadow signatures before a possible memo serve
  *  - outside selector state  root style stamp (changes.js) after a synchronous flush:
  *                            ancestors, siblings, :has(), container dependencies
+ *  - the root's own box ..... read on every call: a sibling's transition, an ancestor's
+ *                            animation or an image beside it resizes the root with no record
  *  - window resize ......... env epoch (media queries flip with no mutation)
  *  - <head> CSS ............ env epoch (head observer)
  *  - same-tick <style> ..... flushStyleInvalidations at capture start (records are async)
@@ -30,7 +32,8 @@
  *  - mid-capture edits ..... records are judged when the capture ends (hasTornMutation): a net
  *                            change leaves the element dirty and the frame unmemoized
  *  - mid-capture EVENTS .... the record-less sources set `state.torn`: the pipeline never
- *                            scrolls, types or moves focus in the subtree, so they tear the frame
+ *                            scrolls, types or moves focus in the subtree, so they tear the frame.
+ *                            One outside the root tears it through the root's style stamp
  *  - yielding captures ..... fast: false | 'auto' rerun both judgements after the clone stage
  *                            (session.tornSinceStart); a torn clone is redone in one task
  *  - shadow DOM ............ an observer, the listeners and the <img> tracker per open root,
@@ -699,6 +702,7 @@ function createState(element) {
     styleStamp: getStyleStamp(element),
     outsideMutations: getOutsideMutationCount(element),
     geometry: null,
+    size: null,            // the root's box as the last call found it
     renderState: null,      // synchronous record-less state, committed with the memo
     fontsRetryAt: 0,        // when a font file the memo lacks can be fetched again; 0 = none
     lastNative: false,      // `last` is a native bitmap painted for a pixels-only call: no svg
@@ -936,11 +940,16 @@ export function captureWithBurst(element, userOptions, context, runCapture, make
     const env = getStyleEnvEpoch()
     if (state.envEpoch !== env) { state.dirtyAll(); state.envEpoch = env }
     const styleEpoch = getStyleEpoch()
-    if (state.styleEpoch !== styleEpoch) {
+    // The size alone, and as this call found it: the position moves with every page scroll.
+    const { width, height } = element.getBoundingClientRect()
+    const size = `${width}|${height}`
+    const resized = state.size !== size
+    state.size = size
+    if (state.styleEpoch !== styleEpoch || resized) {
       state.styleEpoch = styleEpoch
       if (!state.dirty) {
         const geometry = geometrySignature(element)
-        if (state.geometry !== null && geometry !== state.geometry) {
+        if (state.geometry !== null && (resized || geometry !== state.geometry)) {
           invalidateSnapshotsUnder(element)
           state.dirtyAll()
         }
@@ -1001,6 +1010,9 @@ export function captureWithBurst(element, userOptions, context, runCapture, make
     }
 
     state.capturing = true
+    const stamp = getStyleStamp(element)
+    const isTorn = () => state.torn || hasTornMutation(state.pending) ||
+      getOutsideMutationCount(element) !== outsideMutations || getStyleStamp(element) !== stamp
     let pendingRetained = null
     let session = null
     try {
@@ -1038,7 +1050,7 @@ export function captureWithBurst(element, userOptions, context, runCapture, make
         session.tornSinceStart = () => {
           for (const o of state.observers) for (const rec of o.takeRecords()) state.pending.push(rec)
           flushStyleInvalidations()
-          return state.torn || hasTornMutation(state.pending) || getOutsideMutationCount(element) !== outsideMutations
+          return isTorn()
         }
         result = await runCapture(session)
         state.fontsRetryAt = session.fontsRetryAt || 0
@@ -1083,7 +1095,6 @@ export function captureWithBurst(element, userOptions, context, runCapture, make
           .every((key) => sameRenderState(liveRenderState, committedRenderState, key))
         state.renderState = committedRenderState
         state.styleEpoch = getStyleEpoch()
-        state.styleStamp = getStyleStamp(element)
         state.geometry = geometrySignature(element)
         if (state.renderState.frameDriven) {
           // A fetched blob/extensionless asset can reveal that this tree is animated only
@@ -1113,14 +1124,13 @@ export function captureWithBurst(element, userOptions, context, runCapture, make
       // Drain self-undoing preparation now, so it cannot appear as fresh outside work on the
       // next call. A real outside mutation during the capture still tears this frame.
       flushStyleInvalidations()
-      const outsideAfterCapture = getOutsideMutationCount(element)
       // Mutations that landed mid-capture: the pipeline's own self-undoing edits are
       // ignored, a real one means the frame just built is torn: drop it and stay dirty.
-      if (state.torn || hasTornMutation(state.pending) || outsideAfterCapture !== outsideMutations) {
+      if (isTorn()) {
         state.dirtyAll()
         state.last = null
       }
-      state.outsideMutations = outsideAfterCapture
+      state.outsideMutations = getOutsideMutationCount(element)
       state.styleEpoch = getStyleEpoch()
       state.styleStamp = getStyleStamp(element)
       state.pending.length = 0

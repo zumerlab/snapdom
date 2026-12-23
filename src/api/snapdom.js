@@ -17,6 +17,7 @@ import { registerPlugins, runHook, runAll, attachSessionPlugins, hasImpureRender
 import { resolveStage, stageReaches, absentArtifactError, DEFAULT_STAGE } from '../core/stages.js'
 import { collectFontUsage, ensureFontsReady, fontKeyFamily, documentFontFamilies } from '../modules/fonts.js'
 import { resolveClipRect } from '../utils/capture.helpers.js'
+import { cache } from '../core/cache.js'
 import { invalidateStyleCaches } from '../core/changes.js'
 import { captureWithBurst, isAutoBurstSafe, refreshUnwatchedControls } from '../core/burst.js'
 import { bindCapture, noteCapture, preCapture } from './preCapture.js'
@@ -96,7 +97,12 @@ async function main(element, userOptions) {
 
   // Here, not in burst: the style memos sit BELOW burst, and `{ burst: false, invalidate:
   // true }` after a CSSOM edit rendered the old CSS.
-  if (context.invalidate) invalidateStyleCaches()
+  if (context.invalidate) {
+    invalidateStyleCaches()
+    // Kept by address, so a file replaced on the server is only read again here.
+    cache.image.clear()
+    cache.background.clear()
+  }
 
   // Attach per-capture plugins (local-first) without removing globals
   attachSessionPlugins(context, userOptions && userOptions.plugins)

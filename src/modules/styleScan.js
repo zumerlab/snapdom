@@ -213,6 +213,7 @@ function scanRules(rules, universe, pseudoSels, state) {
     // combinator, their other descendants. Its documents keep document-wide invalidation
     // (nodeStamp in changes.js).
     if (sel && sel.includes(':has(')) state.usesHas = true
+    if (sel && (sel.includes(':focus-within') || sel.includes(':active'))) addHolders(sel, state.holderSels)
     // A class change can shift filtered nth positions without dirtying the siblings.
     // Keep the existing conservative combinator check (including An+B's '+').
     // This rides the import/cross-origin-aware walk instead of scanning sheets again.
@@ -441,6 +442,20 @@ export function splitTopLevel(sel, sep) {
   return out
 }
 
+/** The states an element takes from what it holds, escaped class names left out. */
+const HOLDER_RE = /(?:^|[^\\]):(?:focus-within|active)(?![-\w])/
+
+/** What holds the state in each part of `sel`: `.field:focus-within .hint` gives `.field`, and
+ *  one inside a functional pseudo (`:is(.a:focus-within *)`) gives `*`. */
+function addHolders(sel, holders) {
+  for (const part of splitTopLevel(sel, ',')) {
+    const at = part.search(HOLDER_RE)
+    if (at < 0) continue
+    const head = part.slice(0, part[at] === ':' ? at : at + 1).trimStart()
+    holders.add(head.split('(').length !== head.split(')').length ? '*' : /^$|[\s>+~]$/.test(head) ? head + '*' : head)
+  }
+}
+
 /** A necessary condition for `sel` to match an element, as a cheap subtree-presence key:
  *  the first class, else id, else tag of its RIGHTMOST compound; null = always a candidate.
  *  Querying Tailwind's thousands of `.hover\:x:hover` rules against a 3000-node subtree cost
@@ -525,6 +540,7 @@ export const SHADOW_SPLIT_RE = new RegExp(SHARE_UNSAFE_RE.source.replace('hover|
  * - `shareGate`: selectors that can split identity twins, with subject keys; null = share off.
  * - `marginUnstable` / `paddingUnstable`: a %, auto, calc() or var() value; twins re-read it.
  * - `importantProps`: every property some rule declares `!important`.
+ * - `holderGate`: what a rule styles through `:focus-within` or `:active`, for invalidateHolders.
  * - `scrollGate`: one selector for the elements that can hold a scroll offset; null walks all.
  * Pinned by __tests__/module.styleScan.test.js.
  * @param {Document} doc
@@ -532,16 +548,16 @@ export const SHADOW_SPLIT_RE = new RegExp(SHARE_UNSAFE_RE.source.replace('hover|
  *   whose cssRules throw, read from a copy; null keeps the scan unreliable
  * @param {number} [budget] - top-level rules the caller affords (scanFor, core/changes.js);
  *   a document with more is answered unreliable, with their count as `declined`
- * @returns {{universe: Set<string>|null, pseudoUniverse: Set<string>|null, svgGeometry: Set<string>|null, svgGeometrySel: string|null, pseudoGates: {before: string|null, after: string|null, firstLetter: string|null, marker: string|null, firstLine: string|null}, usesHas: boolean, leaksAcrossSubtrees: boolean, shareGate: Array<{sel: string, key: string|null}>|null, marginUnstable: boolean, paddingUnstable: boolean, importantProps: Set<string>|null, scrollGate: string|null, chromeGate: string|null, borderColorGate: string|null}}
+ * @returns {{universe: Set<string>|null, pseudoUniverse: Set<string>|null, svgGeometry: Set<string>|null, svgGeometrySel: string|null, pseudoGates: {before: string|null, after: string|null, firstLetter: string|null, marker: string|null, firstLine: string|null}, usesHas: boolean, leaksAcrossSubtrees: boolean, shareGate: Array<{sel: string, key: string|null}>|null, marginUnstable: boolean, paddingUnstable: boolean, importantProps: Set<string>|null, holderGate: string|null, scrollGate: string|null, chromeGate: string|null, borderColorGate: string|null}}
  */
 export function scanAuthorStyles(doc, crossOriginRules, budget = MAX_SCAN_RULES) {
   // usesHas true on the unreliable path: a scan that could not read every rule cannot promise
   // the document has no `:has()`, and the narrowing must only run on a promise.
-  const unreliable = { universe: null, pseudoUniverse: null, svgGeometry: null, svgGeometrySel: null, usesHas: true, leaksAcrossSubtrees: true, shareGate: null, marginUnstable: true, paddingUnstable: true, importantProps: null, scrollGate: null, chromeGate: null, borderColorGate: null, pseudoGates: { before: null, after: null, firstLetter: null, marker: null, firstLine: null } }
+  const unreliable = { universe: null, pseudoUniverse: null, svgGeometry: null, svgGeometrySel: null, usesHas: true, leaksAcrossSubtrees: true, shareGate: null, marginUnstable: true, paddingUnstable: true, importantProps: null, holderGate: null, scrollGate: null, chromeGate: null, borderColorGate: null, pseudoGates: { before: null, after: null, firstLetter: null, marker: null, firstLine: null } }
   try {
     const universe = new Set(ALWAYS_PROPS)
     const pseudoSels = { before: [], after: [], firstLetter: [], marker: [], firstLine: [] }
-    const state = { budget: MAX_SCAN_RULES, usesHas: false, leaksAcrossSubtrees: false, shareUnsafeSels: new Set(), inContainer: 0, marginUnstable: false, paddingUnstable: false, importantProps: new Set(), pseudoProps: new Set(), svgGeometry: new Set(), svgGeometrySels: new Set(), svgAnimSels: new Set(), svgKeyframes: false, svgGeometryAll: false, scrollSels: new Set(), scrollAll: false, chromeSels: new Set(), borderColorSels: new Set(), chromeAll: false, mediaOff: 0, view: doc.defaultView, inScope: 0, crossOriginRules, siblingSupport: CSS.supports('opacity', 'calc(sibling-index() / 2)') }
+    const state = { budget: MAX_SCAN_RULES, usesHas: false, leaksAcrossSubtrees: false, shareUnsafeSels: new Set(), inContainer: 0, marginUnstable: false, paddingUnstable: false, importantProps: new Set(), pseudoProps: new Set(), svgGeometry: new Set(), svgGeometrySels: new Set(), svgAnimSels: new Set(), svgKeyframes: false, svgGeometryAll: false, holderSels: new Set(), scrollSels: new Set(), scrollAll: false, chromeSels: new Set(), borderColorSels: new Set(), chromeAll: false, mediaOff: 0, view: doc.defaultView, inScope: 0, crossOriginRules, siblingSupport: CSS.supports('opacity', 'calc(sibling-index() / 2)') }
     const adopted = /** @type {any} */ (doc).adoptedStyleSheets
     const sheets = Array.isArray(adopted) ? [...doc.styleSheets, ...adopted] : Array.from(doc.styleSheets)
     // Every top-level rule spends one unit of the budget, so a document whose top-level rules
@@ -590,7 +606,7 @@ export function scanAuthorStyles(doc, crossOriginRules, budget = MAX_SCAN_RULES)
     const scrollGate = state.scrollAll ? null : joinGate(probe, [...UA_SCROLLERS, ...state.scrollSels])
     const chromeGate = state.chromeAll ? null : joinGate(probe, [...state.chromeSels])
     const borderColorGate = state.chromeAll ? null : joinGate(probe, [...state.borderColorSels])
-    return { universe, pseudoUniverse, svgGeometry: state.svgGeometry, svgGeometrySel, pseudoGates: composePseudoGates(probe, pseudoSels), usesHas: state.usesHas, leaksAcrossSubtrees: state.leaksAcrossSubtrees, shareGate, marginUnstable: state.marginUnstable, paddingUnstable: state.paddingUnstable, importantProps: state.importantProps, scrollGate, chromeGate, borderColorGate }
+    return { universe, pseudoUniverse, svgGeometry: state.svgGeometry, svgGeometrySel, pseudoGates: composePseudoGates(probe, pseudoSels), usesHas: state.usesHas, leaksAcrossSubtrees: state.leaksAcrossSubtrees, shareGate, marginUnstable: state.marginUnstable, paddingUnstable: state.paddingUnstable, importantProps: state.importantProps, holderGate: joinGate(probe, [...state.holderSels]), scrollGate, chromeGate, borderColorGate }
   } catch {
     return unreliable
   }

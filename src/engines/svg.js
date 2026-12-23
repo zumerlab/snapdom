@@ -393,9 +393,8 @@ function inlineStylesThatMustStay(fo, hasAuthorStyles, hasEditableAssets) {
  *
  * Shared by captureDOM and burst's differential recapture. Writes `options.meta` on the
  * context and `layoutZoom`, `fileSvg`, `artifacts` on the session, then drops the clone.
- * A differential frame passes null `signatures`, so it measures every node and re-anchors none.
  * @param {object} state - capture context, or diff's wrapper around one
- * @param {{clipWindow: object|null, outerTransforms: boolean, outerShadows: boolean|'subtree', rootTransform2D: object|null, fontsCSS: string, universe: Set<string>|null, session: import('../core/session.js').CaptureSession, signatures: Map<Element, string>|null}} ex
+ * @param {{clipWindow: object|null, outerTransforms: boolean, outerShadows: boolean|'subtree', rootTransform2D: object|null, fontsCSS: string, universe: Set<string>|null, session: import('../core/session.js').CaptureSession, signatures: Map<Element, string>}} ex
  * @returns {Promise<string>} SVG data URL
  */
 export async function composeAndSerialize(state, ex) {
@@ -481,7 +480,7 @@ export async function composeAndSerialize(state, ex) {
         const inked = new Map()
         const candidates = new Map()
         for (const [clone, source] of state.nodeMap) {
-          const key = signatures?.get(clone)
+          const key = signatures.get(clone)
           if (key) {
             let has = inked.get(key)
             if (has === undefined) inked.set(key, has = OUTER_INK_SIGNATURE.test(key))

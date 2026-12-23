@@ -179,6 +179,18 @@ function invalidateAround(el) {
   for (let p = el.parentElement; p; p = p.parentElement) stampNode(p)
 }
 
+/** `:focus-within` and `:active` hold on every ancestor of the control too, so a rule under one
+ *  of them reaches branches invalidateAround leaves alone (`.field:focus-within .hint`). Asked of
+ *  the rules, not stamped outright: every press would cost the page its snapshots.
+ *  Pinned by __tests__/core.changes.interaction.test.js. */
+function invalidateHolders(el, doc) {
+  const { holderGate } = scanFor(doc)
+  if (holderGate === '') return
+  let top = null
+  for (let p = el.parentElement || shadowHost(el); p; p = p.parentElement || shadowHost(p)) if (holderGate === null || p.matches(holderGate)) top = p
+  if (top) stampSubtree(top.parentElement || top)
+}
+
 /** The stamp a node's cached snapshot was taken at. */
 export function stampOf(el, hosts = null) {
   let stamp = Math.max(env, allStamp, nodeStamp.get(el) || 0)
@@ -262,8 +274,9 @@ function onShadowRecords(records) {
   }
 }
 
-/** Called from deepClone for every open root it walks, inside its `node.shadowRoot` branch,
- *  so nodes without one pay nothing. Closed roots stay unobservable by design. */
+/** Called from deepClone for every open root it walks, inside its `node.shadowRoot` branch, so
+ *  nodes without one pay nothing, and from prepareClone for the roots the capture root hangs
+ *  from. Closed roots stay unobservable by design. */
 export function observeShadowRoot(root) {
   if (!root || shadowObserved.has(root)) return
   shadowObserved.add(root)
@@ -363,7 +376,7 @@ export function setupInvalidationOnce(doc = document) {
   try {
     const o = new MutationObserver(onEnvRecords)
     o.observe(doc.head, { subtree: true, childList: true, characterData: true, attributes: true })
-    __observers.push({ o, head: true, doc })
+    __observers.push({ o, head: true, doc, fonts: doc.fonts?.size })
   } catch { }
   try {
     // Viewport resizes flip media queries: computed styles change with no DOM mutation.
@@ -379,8 +392,10 @@ export function setupInvalidationOnce(doc = document) {
       // path entry is the real control whose :focus/:active state can restyle shadow siblings.
       const t = event.composedPath?.()[0] || event.target
       if (t && t.nodeType === 1 && !isOwnedNode(t)) {
-        if (canNarrow(t.ownerDocument || doc)) invalidateAround(t)
-        else stampAll()
+        if (canNarrow(t.ownerDocument || doc)) {
+          invalidateAround(t)
+          invalidateHolders(t, t.ownerDocument || doc)
+        } else stampAll()
       } else {
         stampAll()
       }
@@ -468,7 +483,8 @@ export function flushStyleInvalidations() {
   setupInvalidationOnce()
   try {
     for (let i = __observers.length - 1; i >= 0; i--) {
-      const { o, head, doc } = __observers[i]
+      const entry = __observers[i]
+      const { o, head, doc } = entry
       // A detached document (an <iframe> removed from the page) has a null defaultView and
       // never paints again: drop it rather than pay for it on every capture.
       if (doc !== document && !doc.defaultView) {
@@ -477,6 +493,12 @@ export function flushStyleInvalidations() {
         if (__lastWiredDoc === doc) __lastWiredDoc = null
         __observers.splice(i, 1)
         continue
+      }
+      // A face added once it has loaded (`face.load().then((f) => fonts.add(f))`) fires no
+      // loadingdone: the set is only larger.
+      if (head && doc.fonts?.size !== entry.fonts) {
+        entry.fonts = doc.fonts.size
+        bumpEnv()
       }
       const r = o.takeRecords()
       if (!r.length) continue

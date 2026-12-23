@@ -115,6 +115,10 @@ function geomOfKey(key) {
       const m = key.match(new RegExp('(?:^|;)' + p + ':([^;]+)'))
       if (m && m[1].endsWith('px')) (g ||= {})[p] = m[1]
     }
+    // The center a box scales or turns around follows its height, which an `auto` one has in no
+    // other property. Pinned by __tests__/core.capture.diff.transformOrigin.test.js.
+    const origin = /(?:^|;)(?:scale|rotate):/.test(key) && key.match(/(?:^|;)transform-origin:([^;]+)/)
+    if (origin) (g ||= {})['transform-origin'] = origin[1]
     if (keyGeomCache.size > 5000) keyGeomCache.clear()
     keyGeomCache.set(key, g)
   }
@@ -459,7 +463,7 @@ async function diffCapture(element, state, context, animated) {
       fontsCSS: R.fontsCSS || '',
       universe,
       session: frame,
-      signatures: null
+      signatures: R.styleMap
     }
   )
   frame.compressedSnapshot = snapshotCompressedAssets(R.clone, frame.compressedAssets)
