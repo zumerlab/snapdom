@@ -50,6 +50,34 @@ describe('compression uses output resolution', () => {
     try { await compare(host) } finally { host.remove() }
   })
 
+  // The image's own 1x1 says nothing about where it is painted.
+  it.each([
+    ['pattern', '<pattern id="ref" width="1" height="1" patternContentUnits="objectBoundingBox"><image width="1" height="1"/></pattern>', '<rect width="400" height="400" fill="url(#ref)"/>'],
+    ['symbol', '<symbol id="ref" viewBox="0 0 1 1"><image width="1" height="1"/></symbol>', '<use href="#ref" width="400" height="400"/>'],
+    ['mask', '<mask id="ref" maskContentUnits="objectBoundingBox"><image width="1" height="1"/></mask>', '<rect width="400" height="400" mask="url(#ref)"/>'],
+  ])('keeps the detail of an image shown through a <%s>', async (_, def, use) => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width:400px;height:400px'
+    host.innerHTML = `<svg width="400" height="400" style="display:block"><defs>${def}</defs>${use}</svg>`
+    host.querySelector('image').setAttribute('href', stripes())
+    document.body.append(host)
+    try { await compare(host) } finally { host.remove() }
+  })
+
+  it('counts the scale of a shadow wrapper around a slotted image', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width:400px;height:400px'
+    const shell = document.createElement('div')
+    shell.attachShadow({ mode: 'open' }).innerHTML = '<div style="width:100px;height:100px;transform-origin:0 0;transform:scale(4)"><slot></slot></div>'
+    const img = document.createElement('img')
+    img.src = stripes()
+    img.style.cssText = 'display:block;width:100px;height:100px'
+    shell.append(img)
+    host.append(shell)
+    document.body.append(host)
+    try { await img.decode(); await compare(host) } finally { host.remove() }
+  })
+
   it.each(['transform:scale(4)', 'scale:4'])('preserves image detail under CSS %s', async transform => {
     const host = document.createElement('div')
     host.style.cssText = 'width:400px;height:400px'

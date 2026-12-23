@@ -333,28 +333,38 @@ describe('toImg/toSvg resolves only once the image is decoded', () => {
  * 6. A stylesheet that never answers must not take the capture with it
  * ──────────────────────────────────────────────────────────────────────────── */
 
-describe('embedCustomFonts bounds the wait on an injected @import <link>', () => {
+describe('embedCustomFonts bounds the wait on a <style> @import', () => {
   it('settles on the deadline instead of hanging forever', async () => {
-    // A <link> cannot be aborted and fires neither load nor error while its request hangs,
-    // so this stub IS the failure: onload/onerror are simply never called. Before the
-    // deadline the Promise.all below it never settled, snapdom() never resolved, and the
-    // temporary <link> stayed in the page's <head> because the cleanup is after the await.
-    const neverAnswers = { rel: '', href: '', onload: null, onerror: null, setAttribute() {}, remove() {} }
+    // The request reaches the network and never answers. It ends only through the signal
+    // snapFetch arms, as a real one would.
+    let asked = 0
+    const realFetch = window.fetch
+    window.fetch = (url, init) => {
+      if (!String(url?.url || url).includes('nunito-never.css')) return realFetch(url, init)
+      asked++
+      return new Promise((_, reject) => {
+        init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+      })
+    }
     const doc = {
+      baseURI: document.baseURI,
       styleSheets: [],
-      head: { appendChild() {} },
       fonts: null,
-      createElement: () => neverAnswers,
       querySelector: () => null,
-      querySelectorAll: (sel) => (sel === 'style' ? [{ textContent: '@import url("https://example.invalid/never.css");' }] : []),
+      querySelectorAll: (sel) => (sel === 'style' ? [{ textContent: '@import url("https://example.invalid/nunito-never.css");' }] : []),
     }
 
     const t0 = performance.now()
-    await embedCustomFonts({ required: new Set(['Nunito']), doc })
+    try {
+      await embedCustomFonts({ required: new Set(['Nunito']), doc })
+    } finally {
+      window.fetch = realFetch
+    }
     const elapsed = performance.now() - t0
 
-    // Both bounds matter: the lower one proves the wait was real (the stub was reached and
+    // Both bounds matter: the lower one proves the wait was real (the request was made and
     // the deadline is what released it), the upper one proves the deadline exists at all.
+    expect(asked).toBe(1)
     expect(elapsed).toBeGreaterThan(2500)
     expect(elapsed).toBeLessThan(6000)
   }, 15000)

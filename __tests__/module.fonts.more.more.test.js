@@ -56,7 +56,6 @@ function addStyle (css) {
 }
 function cleanInjectedStuff () {
   document.querySelectorAll('link[rel="stylesheet"]').forEach(n => n.remove())
-  document.querySelectorAll('link[data-snapdom="injected-import"]').forEach(n => n.remove())
   document.querySelectorAll('style[data-test="fonts-extra"]').forEach(n => n.remove())
   // Limpia styles con @import colgados de otras suites
   document.querySelectorAll('style').forEach(n => {

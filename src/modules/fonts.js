@@ -823,7 +823,9 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
     return false
   }
 
-  // ---- Ensure only likely @import font styles become reachable (<link>), avoid noise ----
+  // The sheets behind a <style>'s @import. Read as text in the pass below, never as a <link> in
+  // the page: that applied the sheet without its media, layer() or supports(), and a print-only
+  // one restyled the page until it was taken out.
   const importUrls = []
 
   for (const styleTag of doc.querySelectorAll('style')) {
@@ -832,31 +834,9 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
       const u = cssUrl(m[1] ?? m[2])
       if (!u || isIconFontStylesheet(u, iconMatchers) || excludedFontURL(u, domains, doc.baseURI)) continue
       const hasLink = !!doc.querySelector(`link[rel="stylesheet"][href="${CSS.escape(u)}"]`)
-      if (!hasLink) importUrls.push(u)
+      if (!hasLink) importUrls.push(normalizeUrl(u, doc.baseURI))
     }
   }
-  // An @import font URL with no <link> gets a temporary one, removed below. Keep the 3s
-  // deadline (snapFetch's budget): a hanging <link> fires neither load nor error and cannot be
-  // aborted, so snapdom() never settled and the <link> stayed in <head>. A missing font costs
-  // one fallback glyph run; waiting costs the whole capture.
-  const injectedLinks = []
-  if (importUrls.length) {
-    await Promise.all(importUrls.map((u) => new Promise((resolve) => {
-      if (doc.querySelector(`link[rel="stylesheet"][href="${CSS.escape(u)}"]`)) return resolve(null)
-      const link = doc.createElement('link')
-      link.rel = 'stylesheet'
-      link.href = u
-      markInternalNode(link)
-      link.setAttribute('data-snapdom', 'injected-import')
-      const timer = setTimeout(() => resolve(null), 3000)
-      const settle = (v) => { clearTimeout(timer); resolve(v) }
-      link.onload = () => settle(link)
-      link.onerror = () => settle(null)
-      doc.head.appendChild(link)
-      injectedLinks.push(link)
-    })))
-  }
-
   // The recipe: every face this capture embeds, in the order it is emitted. Nothing is fetched
   // while the stylesheets are read.
   const faces = []
@@ -883,14 +863,11 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   }
 
   // ---------- 1) External <link rel="stylesheet"> ----------
-  // Snapshot BEFORE detaching the injected links so their @import'd font CSS is still
-  // collected below, then remove them from <head> to keep the capture non-destructive.
   const linkNodes = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).filter(l => !!l.href)
-  for (const l of injectedLinks) { try { l.remove() } catch { /* ok */ } }
-
   // Once pushState moves the page, a relative link.href reads as another address; the loaded
   // sheet keeps its own (#630).
   const links = linkNodes.map((l) => ({ sheet: l.sheet, href: l.sheet?.href || l.href }))
+    .concat([...new Set(importUrls)].map((href) => ({ sheet: null, href })))
 
   for (const link of links) {
     try {

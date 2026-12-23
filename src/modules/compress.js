@@ -167,7 +167,8 @@ function compressionGeometry(clone, options, geometry) {
     const style = node.isConnected ? getStyle(node) : node.style
     let value = 1
     try {
-      if (style?.perspective && style.perspective !== 'none') value = Infinity
+      // What these hold is painted where something refers to it, at that size.
+      if (style?.perspective && style.perspective !== 'none' || /^(pattern|symbol|mask|marker|clipPath|defs)$/.test(node.localName)) value = Infinity
       const transform = style?.transform
       if (transform && transform !== 'none') value *= matrixStretch(new DOMMatrix(transform))
       else if (node.transform?.baseVal?.numberOfItems) {
@@ -195,7 +196,7 @@ function compressionGeometry(clone, options, geometry) {
       }
     } catch { value = Infinity }
     if (!Number.isFinite(value)) value = Infinity
-    if (node !== root) value *= stretch(node.parentElement || node.getRootNode?.().host)
+    if (node !== root) value *= stretch(node.assignedSlot || node.parentElement || node.getRootNode?.().host)
     stretches.set(node, value)
     return value
   }

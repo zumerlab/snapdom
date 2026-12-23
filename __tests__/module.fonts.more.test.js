@@ -40,7 +40,6 @@ vi.mock('../src/modules/snapFetch.js', () => ({
 import { embedCustomFonts, ensureFontsReady, FONT_KEY_SEP } from '../src/modules/fonts.js'
 import { cache } from '../src/core/cache.js'
 import { snapFetch } from '../src/modules/snapFetch.js'
-import { isInternalNode } from '../src/utils/ownership.js'
 
 // Required-font keys written the readable way; FONT_KEY_SEP is the real separator (#542).
 const key = (k) => k.replaceAll('__', FONT_KEY_SEP)
@@ -195,9 +194,9 @@ describe('embedCustomFonts - cache hits & fetch errors', () => {
   })
 })
 
-/* ----------------- @import injection & dedupe ------------------ */
-describe('embedCustomFonts - @import injection & dedupe', () => {
-  it('reaches @import urls via a temporary <link> that is removed afterwards (non-destructive)', async () => {
+/* ----------------- @import & dedupe ------------------ */
+describe('embedCustomFonts - @import & dedupe', () => {
+  it('reads the sheet behind an @import as text and puts no <link> in the page', async () => {
     const imported = 'https://fonts.googleapis.com/css2?family=Inter:wght@400'
     addStyle(`@import url("${imported}");`)
     const addedLinks = []
@@ -234,12 +233,10 @@ describe('embedCustomFonts - @import injection & dedupe', () => {
     collectAddedLinks(observer.takeRecords())
     observer.disconnect()
 
-    // The temporary <link> injected to reach the @import must be gone afterwards: the
-    // capture collected the font CSS but left the user's <head> untouched (#non-destructive).
-    const links = [...document.querySelectorAll(`link[rel="stylesheet"][href="${imported}"]`)]
-    expect(links.length).toBe(0)
-    expect(addedLinks).toHaveLength(1)
-    expect(isInternalNode(addedLinks[0])).toBe(true)
+    // A <link> would apply the sheet without the @import's media, layer() or supports(): a
+    // print-only one restyled the page while the capture read it.
+    expect(addedLinks).toEqual([])
+    expect(vi.mocked(snapFetch).mock.calls[0]).toEqual([imported, expect.objectContaining({ as: 'text' })])
 
     expect(css).toMatch(/font-family:\s*['"]?Inter['"]?/)
     expect(css).toMatch(/url\(["']?data:/)
@@ -251,29 +248,6 @@ describe('embedCustomFonts - @import injection & dedupe', () => {
     })
     const facesCount = (css2.match(/@font-face/g) || []).length
     expect(facesCount).toBe(1)
-  })
-
-  it('does not remove an author link carrying the injected-import marker', async () => {
-    const imported = 'https://fonts.googleapis.com/css2?family=AuthorMarker:wght@400'
-    const authored = addLink(imported)
-    authored.setAttribute('data-snapdom', 'injected-import')
-    addStyle(`@import url("${imported}");`)
-    vi.mocked(snapFetch).mockResolvedValue({
-      ok: true,
-      data: '',
-      status: 200,
-      url: imported,
-      fromCache: false,
-    })
-
-    await embedCustomFonts({
-      required: req('AuthorMarker__400__normal__100'),
-      usedCodepoints: cps('A'),
-    })
-
-    expect(authored.isConnected).toBe(true)
-    expect(authored.getAttribute('data-snapdom')).toBe('injected-import')
-    expect(isInternalNode(authored)).toBe(false)
   })
 })
 
