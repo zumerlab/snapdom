@@ -189,6 +189,12 @@ export function maskValue(value) {
   return '\u2022'.repeat(String(value ?? '').length)
 }
 
+/** Bullets for text the page masks with `-webkit-text-security`. Spaces stay, so the clone
+ *  collapses and wraps them as the page does. Pinned by `__tests__/core.inputRedaction.test.js`. */
+export function maskText(text) {
+  return text.replace(/\S/gu, '\u2022')
+}
+
 /* Realm-safe type tests. `instanceof HTMLInputElement` is false for a node in a same-origin
  * <iframe>, which has its own constructors, so the branches that copy a control's LIVE
  * `.value`/`.checked` were skipped and a typed-in form came out empty. Namespace + localName

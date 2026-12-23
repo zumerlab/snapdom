@@ -15,7 +15,7 @@ import { SHADOW_SPLIT_RE } from '../modules/styleScan.js'
 import { UNSTABLE_INLINE_RE } from '../modules/styleShare.js'
 import { NO_CAPTURE_TAGS } from '../utils/css.js'
 import { resolveCSSVars, isInSvgTemplate } from '../modules/CSSVar.js'
-import { debugWarn, getStyle, isPasswordInput, maskValue, isTag, isSVGEl } from '../utils/index.js'
+import { debugWarn, getStyle, isPasswordInput, maskValue, maskText, isTag, isSVGEl } from '../utils/index.js'
 import {
   rewriteShadowCSS,
   extractShadowCSS,
@@ -382,13 +382,31 @@ function clearImageHandlers(img) {
   img.removeAttribute('onerror')
 }
 
+// These copies skip the form and media handlers. Never give a detached player a
+// source in the first place: it can autoplay even without being mounted.
+function cloneShell(node) {
+  if (node.tagName === 'AUDIO' || node.tagName === 'VIDEO') {
+    const shell = node.ownerDocument.createElement(node.localName)
+    for (const attr of node.attributes) {
+      if (attr.name !== 'src' && attr.name !== 'autoplay') shell.setAttributeNode(attr.cloneNode())
+    }
+    return shell
+  }
+  const shell = node.cloneNode(false)
+  if (isPasswordInput(node)) {
+    shell.value = ''
+    shell.removeAttribute('value')
+  }
+  return shell
+}
+
 /** Stand-in for a culled subtree, the shallow clone emptied. finishClipHusks sets its box
  *  once the whole tree is cloned and its culled siblings are known. Deliberately NOT
  *  registered in sessionCache.nodeMap so the pseudo/background walkers skip the pruned
  *  subtree. `from` is the node to empty: a node of a finished clone for backdrop-filter's
  *  copies, which keeps the style it already carries. */
 export function makeClipHusk(node, clip, from = node) {
-  const husk = from.cloneNode(false)
+  const husk = cloneShell(from)
   if (node.tagName === 'IMG') {
     clearImageHandlers(husk)
     husk.removeAttribute('src')
@@ -861,7 +879,10 @@ export async function deepClone(node, sessionCache, options) {
     for (const hook of sessionCache.resolveNodeHooks) {
       let out
       try { out = await hook(node, options) } catch (e) {
-        debugWarn(sessionCache, 'A plugin\'s resolveNode hook threw; ignored it.', e)
+        // Child clone errors are normally dropped. A failed redaction must abort
+        // the whole capture, after the other children have finished cloning.
+        sessionCache.resolveNodeError ??= e
+        return null
       }
       if (out === null) return null
       if (out?.nodeType) {
@@ -883,7 +904,7 @@ export async function deepClone(node, sessionCache, options) {
   // Pinned by `__tests__/core.clone.hiddenSubtree.test.js`.
   if (node !== options.element && !HIDDEN_CLONED_TAGS.has(node.localName) && !isSVGEl(node) &&
       getStyle(node).display === 'none') {
-    const shell = node.cloneNode(false)
+    const shell = cloneShell(node)
     if (node.tagName === 'IMG') {
       clearImageHandlers(shell)
       shell.removeAttribute('src')
@@ -909,7 +930,7 @@ export async function deepClone(node, sessionCache, options) {
   }
 
   if (node.getAttribute('data-capture') === 'placeholder') {
-    const clone2 = node.cloneNode(false)
+    const clone2 = cloneShell(node)
     if (node.tagName === 'IMG') clearImageHandlers(clone2)
     sessionCache.nodeMap.set(clone2, node)
     inlineAllStyles(node, clone2, sessionCache, options)
@@ -1131,9 +1152,7 @@ export async function deepClone(node, sessionCache, options) {
   }
   // #408: descendants of <symbol>/<defs>/etc. are templates rendered via <use>/url(#…).
   // Snapshotting their computed style here would freeze var() to the (dead) fallback.
-  if (!isInSvgTemplate(node)) {
-    inlineAllStyles(node, clone, sessionCache, options)
-  }
+  const maskedText = !isInSvgTemplate(node) && inlineAllStyles(node, clone, sessionCache, options)
   if (applyInputVisual) { applyInputVisual() }
   // A text field's selection lives on selectionStart/End rather than in a document Range, and
   // the field renders its own value, so the highlight is painted as background layers on the
@@ -1297,6 +1316,22 @@ export async function deepClone(node, sessionCache, options) {
   // Test against null: '' is a real value, and `if (value)` leaks the default back.
   if (pendingTextAreaValue !== null && isTag(clone, 'textarea')) {
     clone.textContent = pendingTextAreaValue
+  }
+  // The CSS mask protects pixels, but the SVG also carries the text itself. Each
+  // child element handles its own computed mask (including an explicit 'none').
+  if (maskedText) {
+    // A number field rejects bullets. Zeros keep its length and the browser masks them.
+    const field = isInput && (node.type === 'number' ? clone.value.replace(/\d/g, '0')
+      : /^(text|tel|search|email|url)$/.test(node.type) && maskText(clone.value))
+    if (field) {
+      clone.value = field
+      clone.setAttribute('value', field)
+    }
+    for (const child of clone.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) child.data = maskText(child.data)
+      else if (sessionCache.selection && child.hasAttribute?.('data-snapdom-selection')) child.textContent = maskText(child.textContent)
+    }
+    if (isTextarea) clone.value = clone.textContent
   }
   return clone
 }

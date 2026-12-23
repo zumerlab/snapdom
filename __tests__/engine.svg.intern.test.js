@@ -75,6 +75,20 @@ describe('svg engine: inline-style interning', () => {
     expect(svgText).not.toContain('div[ data-sdi=')
   })
 
+  it('keeps inline style examples in text out of the generated stylesheet', async () => {
+    const el = repetitiveFixture()
+    const sample = '<b style="--example-only:blue">Text</b>'.repeat(2) + ' style="'
+    const code = document.createElement('code')
+    code.textContent = code.title = sample
+    el.prepend(code)
+    const result = await snapdom(el, { burst: false })
+    const doc = new DOMParser().parseFromString(svgTextOf(result.url), 'image/svg+xml')
+    expect(doc.querySelector('code').textContent).toBe(sample)
+    expect(doc.querySelector('code').getAttribute('title')).toBe(sample)
+    expect(doc.querySelector('style').textContent).not.toContain('--example-only')
+    if (!isSafari()) expect(doc.querySelectorAll('[data-sdi]').length).toBeGreaterThan(70)
+  })
+
   it('leaves low-repetition captures untouched (threshold)', async () => {
     host = document.createElement('div')
     host.style.cssText = 'width:120px;height:40px;background:#0a0'

@@ -138,7 +138,31 @@ describe.each([['source', source], ['bundle', bundle]])('%s capture callbacks', 
     expect(pixel(newCanvas)).toEqual([0, 0, 255, 255])
   })
 
-  it('keeps automatic reuse for selector-only captures', async () => {
+  it.each(['.card:has(.flag.on)', '.flag.on + .secret', '.flag.on ~ .secret'])('rechecks %s beyond the changed subtree', async selector => {
+    const root = mount('<div class="card"><span class="flag"></span><span class="secret">PRIVATE-MARKER</span></div>PUBLIC-MARKER')
+    const options = { ...base, exclude: ['.always', selector] }
+    expect(svg(await snapdom(root, options))).toContain('PRIVATE-MARKER')
+    root.querySelector('.flag').classList.add('on')
+    const hidden = svg(await snapdom(root, options))
+    expect(hidden).not.toContain('PRIVATE-MARKER')
+    expect(hidden).toContain('PUBLIC-MARKER')
+  })
+
+  it.each(['option', 'hook'])('rechecks an exclusion set by %s when a switch outside the capture changes', async origin => {
+    const scope = mount('<aside><span></span></aside><div><b>PRIVATE-MARKER</b>PUBLIC-MARKER</div>')
+    scope.className = 'privacy-scope'
+    const root = scope.lastElementChild
+    const selector = '.privacy-scope:has(.on) b'
+    const plugin = { name: 'privacy', pure: true, beforeSnap(ctx) { ctx.exclude.push(selector) } }
+    const options = origin === 'hook' ? { ...base, plugins: [plugin] } : { ...base, exclude: selector }
+    expect(svg(await snapdom(root, options))).toContain('PRIVATE-MARKER')
+    scope.querySelector('span').className = 'on'
+    const hidden = svg(await snapdom(root, options))
+    expect(hidden).not.toContain('PRIVATE-MARKER')
+    expect(hidden).toContain('PUBLIC-MARKER')
+  })
+
+  it('keeps automatic reuse for simple selectors', async () => {
     const root = mount('<p>PUBLIC-MARKER</p><p class="secret">PRIVATE-MARKER</p>')
     const options = { ...base, exclude: '.secret', excludeMode: 'remove' }
     const first = await snapdom(root, options)

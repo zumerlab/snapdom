@@ -27,7 +27,7 @@ import {
   getStyleKey,
   debugWarn
 } from '../utils/index.js'
-import { unescapeCssString } from '../utils/helpers.js'
+import { maskText, unescapeCssString } from '../utils/helpers.js'
 import { iconToImage } from './iconFonts.js'
 import { sessionWarn } from '../utils/debug.js'
 import { isIconFont } from '../modules/iconFonts.js'
@@ -618,6 +618,11 @@ const hasExplicitContent = !isNoExplicitContent && cleanContent !== ''
       // under it: the base reset's `span{white-space:normal}` beats what the span inherits.
       else if (clone.style.getPropertyValue(ONE_LINE_PROP) === 'nowrap') pseudoEl.style.setProperty(ONE_LINE_PROP, 'nowrap')
       const snapshot = pseudoSnapshotFor(source, pseudo, style, sessionCache)
+      const security = snapshot['-webkit-text-security']
+      const masked = !!security && security !== 'none'
+      // The embedded child paints the image. A remote content URL would replace it. Under a
+      // text mask the class would still spell the text the span below covers with bullets.
+      if (masked || (isImageContent && !cleanContent.includes('data:'))) snapshot.content = 'normal'
       // #452: the styles.js softening flags. An empty pseudo sized by CSS is the #433 empty box
       // and keeps its width, or a flex-item dot collapses to 0 and a block dot stretches to the
       // host. Its parent box is the host, so the host's display makes it a flex item (#406).
@@ -672,7 +677,7 @@ const hasExplicitContent = !isNoExplicitContent && cleanContent !== ''
           }
         }
       } else if (!isIconFont2 && hasExplicitContent) {
-        pseudoEl.textContent = cleanContent // already collapsed, no stray spaces
+        pseudoEl.textContent = masked ? maskText(cleanContent) : cleanContent // already collapsed, no stray spaces
       }
 
       // ---- Backgrounds / colors ----

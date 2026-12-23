@@ -42,7 +42,7 @@ Non-rendered nodes such as scripts and templates are skipped. The clone's root m
 
 Images, SVG image references, CSS background layers, masks and border images are embedded. Multi-layer backgrounds retain positioning, sizing, repetition and blend settings. `image-set()` candidates follow the page's device pixel ratio.
 
-Responsive images use the selected source rather than a fallback `src`. Common lazy-loading attributes are also resolved. Image fetching shares in-flight work and caches resources. `useProxy` supports a proxy URL or template; `fallbackURL` provides a replacement for failed images.
+Responsive images use the selected source rather than a fallback `src`. Common lazy-loading attributes are also resolved. Image fetching shares in-flight work and caches resources. `useProxy` supports a proxy URL or template. A string `fallbackURL` applies to images and image buttons. The callback form receives only `<img>` elements.
 
 Inlined raster images are downsampled to the resolution the capture needs, preserving the source codec when possible. The smaller image is used only if it saves bytes. Larger exports can restore the captured original; they do not reread a later version of the live image.
 
@@ -56,6 +56,8 @@ Inlined raster images are downsampled to the resolution the capture needs, prese
 | `excludeFonts` | Exclude font families, domains or subsets |
 | `fontStylesheetDomains` | Add domains to the cross-origin stylesheet scan |
 | `iconFonts` | Extend icon-font detection with family names or patterns |
+
+Filled Material Symbols may use a static fallback font from `fonts.gstatic.com`. To prevent SnapDOM from requesting it, set `excludeFonts: { domains: ['fonts.gstatic.com'] }`. The icon then uses the page's font and its fill may differ.
 
 Recognized icon fonts are rendered as images, including ligature icons. Resource access still depends on browser permissions and CORS. Fonts created only through JavaScript may need an explicit `localFonts` source.
 

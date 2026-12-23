@@ -62,7 +62,7 @@ export const ALWAYS_PROPS = [
   'text-transform', 'text-indent', 'text-overflow', 'text-shadow', 'direction', 'unicode-bidi',
   // These can be inherited from an inline-styled ancestor outside the capture, without
   // any stylesheet declaration for the scanner to find.
-  'writing-mode', 'text-orientation',
+  'writing-mode', 'text-orientation', '-webkit-text-security',
   'word-break', 'overflow-wrap', 'tab-size',
   'list-style-type', 'list-style-position', 'list-style-image',
   'counter-reset', 'counter-increment', 'counter-set',
@@ -89,6 +89,7 @@ const INHERITED_PROPS = [
   'hyphens', 'tab-size', 'visibility', 'list-style-type', 'list-style-position', 'list-style-image',
   'border-collapse', 'border-spacing', 'caption-side', 'empty-cells', 'quotes',
   'color-scheme', '-webkit-text-fill-color', '-webkit-font-smoothing', 'image-rendering',
+  '-webkit-text-security',
 ]
 // Inherited but not listed: caret-color (no caret on a pseudo) and the text-stroke pair. A
 // stroke on the ELEMENT reaches the span by inheritance, one on the pseudo is in pseudoProps.

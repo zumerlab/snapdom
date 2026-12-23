@@ -31,6 +31,23 @@ describe('resolveNode per-node plugin hook', () => {
     expect(svg).toContain('visible-text')
   })
 
+  it.each(['root', 'child'])('rejects a failed redaction on the %s before exporting any content', async where => {
+    el = document.createElement('div')
+    el.innerHTML = '<section><span>private</span></section>'
+    document.body.appendChild(el)
+    const target = where === 'root' ? el : el.querySelector('span')
+    const failure = new Error('Mask unavailable')
+    const plugin = {
+      name: 'redact',
+      async resolveNode(node) { if (node === target) throw failure },
+      afterClone: vi.fn()
+    }
+    await expect(snapdom(el, { plugins: [plugin] })).rejects.toBe(failure)
+    expect(plugin.afterClone).not.toHaveBeenCalled()
+    expect(el.textContent).toBe('private')
+    expect(await snapdom(el)).toBeTruthy()
+  })
+
   function mountPrunedHosts() {
     el = document.createElement('div')
     el.style.cssText = 'width:200px;height:100px'

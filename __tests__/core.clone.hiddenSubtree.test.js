@@ -46,6 +46,17 @@ describe('deepClone: display:none subtrees (#507)', () => {
     } finally { spy.mockRestore() }
   })
 
+  it.each(['audio', 'video'])('keeps a hidden <%s> shell without a source or autoplay', async tag => {
+    const host = mount(`<${tag} style="display:none" class="player" src="data:${tag}/mp4," autoplay muted></${tag}><span>ok</span>`)
+    let copy
+    await snapdom(host, { ...opts, plugins: [{ name: 'inspect', afterClone({ clone }) { copy = clone.querySelector(tag) } }] })
+    expect(copy.classList.contains('player')).toBe(true)
+    expect(copy.hasAttribute('src')).toBe(false)
+    expect(copy.autoplay).toBe(false)
+    expect(host.firstElementChild.hasAttribute('src')).toBe(true)
+    expect(host.firstElementChild.autoplay).toBe(true)
+  })
+
   it('keeps <style> elements nested in a hidden wrapper', async () => {
     const host = mount('<span style="display:none"><b><style>.box507{width:40px;height:40px;background:rgb(255,0,0)}</style></b></span><div class="box507"></div>')
     expect(await svgOf(host)).toContain('.box507{')

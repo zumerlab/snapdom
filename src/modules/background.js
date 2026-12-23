@@ -11,10 +11,12 @@ import { isFirefox, isIOS } from '../utils/browser.js'
 
 import { extractURL, getStyle, inlineSingleBackgroundEntry, splitBackgroundImage } from '../utils'
 import { needsBackgroundInline, snapshotFor } from './styles.js'
+import { sessionWarn } from '../utils/debug.js'
 
 /** Props that can contain url(...) and may need inlining. */
 export const URL_PROPS = [
   'background-image',
+  'list-style-image',
 
   // Mask shorthands & images (both standard and WebKit)
   'mask',
@@ -123,8 +125,9 @@ function shareLayers(root) {
  * @param {WeakMap} styleCache
  * @param {Object} options
  * @param {(layers: string[]) => string} share - shareLayers of this pass
+ * @param {object} [session] - capture warning log
  */
-async function inlineBackgroundForNode(srcNode, cloneNode, styleCache, options, share) {
+async function inlineBackgroundForNode(srcNode, cloneNode, styleCache, options, share, session) {
   const style = styleCache.get(srcNode) || getStyle(srcNode)
   if (!styleCache.has(srcNode)) styleCache.set(srcNode, style)
   // Reuse this capture's snapshot (validated independently by v2 PR #492): a prop absent from
@@ -185,7 +188,14 @@ async function inlineBackgroundForNode(srcNode, cloneNode, styleCache, options, 
       splits.map(entry => inlineSingleBackgroundEntry(entry, options))
     )
 
-    if (inlined.some(p => p && p !== 'none' && !/^url\(undefined/.test(p))) {
+    // A failed layer must overwrite its original inline URL too. An HTML or SVG
+    // document could otherwise ask for that file again when opened.
+    const failed = (prop === 'background-image' || prop === 'list-style-image') &&
+      inlined.some((p, i) => p === 'none' && splits[i] !== 'none')
+    if (failed) {
+      sessionWarn(session, 'image-fallback', `Could not embed a ${prop} layer. Check CORS or useProxy.`)
+    }
+    if (failed || inlined.some(p => p && p !== 'none' && !/^url\(undefined/.test(p))) {
       cloneNode.style.setProperty(prop, share(inlined))
     }
   }
@@ -326,9 +336,10 @@ const limitPx = (n) => Math.round(n * 100) / 100
  * @param {Object} [options={}]
  * @param {Map<Node, Node>} [nodeMap] Session clone-to-source map (the empty default serves tests)
  * @param {boolean} [plain] no author CSS travels with the clone (captureDOM decides)
+ * @param {object} [session] - capture warning log
  * @returns {Promise<void>}
  */
-export async function inlineBackgroundImages(source, clone, styleCache, options = {}, nodeMap = new Map(), plain = false) {
+export async function inlineBackgroundImages(source, clone, styleCache, options = {}, nodeMap = new Map(), plain = false, session) {
   if (!clone) return
 
   const jobs = []
@@ -360,5 +371,5 @@ export async function inlineBackgroundImages(source, clone, styleCache, options 
 
   if (!jobs.length) return
   const share = shareLayers(clone)
-  await processAssets(jobs, ([s, c]) => inlineBackgroundForNode(s, c, styleCache, options, share))
+  await processAssets(jobs, ([s, c]) => inlineBackgroundForNode(s, c, styleCache, options, share, session))
 }

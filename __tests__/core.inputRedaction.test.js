@@ -7,9 +7,8 @@ import { redactInputs } from '../packages/plugins/redact-inputs.js'
  * value in the clear on screen, so the capture shows it too. Core used to mask those, which
  * silently made the image disagree with the page.
  *
- * The one mask core keeps is type="password", and only because it is fidelity-NEUTRAL: the
- * control already paints bullets, so a same-length bullet mask renders identically while the
- * typed secret stays out of the serialized SVG string.
+ * Password controls and text masked by CSS already paint obscured, so the clone can
+ * replace the text and keep the secret out of the serialized SVG string.
  *
  * Everything else is opt-in through the redactInputs plugin.
  */
@@ -65,6 +64,77 @@ describe('core input handling is fidelity-first', () => {
     const el = mount('<input type="password" value="s3cret">')
     const out = payload(await snapdom(el))
     expect(out).not.toContain('s3cret')
+  })
+
+  it.each([
+    ['hidden', 'style="display:none"'],
+    ['placeholder', 'data-capture="placeholder"'],
+    ['outside the clip', 'style="display:block;margin-top:2000px"'],
+  ])('clears both password values on a shallow copy (%s)', async (_, attrs) => {
+    const el = mount(`<div>header<input type="password" value="server-secret" ${attrs}></div>`)
+    const input = el.querySelector('input')
+    input.value = 'typed-secret'
+    const r = el.getBoundingClientRect()
+    let copy
+    const out = payload(await snapdom(el, {
+      clip: { x: r.left + scrollX, y: r.top + scrollY, width: 120, height: 60 },
+      plugins: [{ name: 'inspect', afterClone({ clone }) { copy = clone.querySelector('input') } }],
+    }))
+    expect(copy.value).toBe('')
+    expect(copy.hasAttribute('value')).toBe(false)
+    expect(out).not.toContain('secret')
+    expect(input.value).toBe('typed-secret')
+    expect(input.defaultValue).toBe('server-secret')
+  })
+
+  it.runIf(CSS.supports('-webkit-text-security', 'square'))('paints the same mask from a class and an inline declaration', async () => {
+    const el = mount(`<section><style>.masked-code {-webkit-text-security:square}</style>
+      <div class="masked-code" style="width:200px;font-size:24px">secret-code</div></section>`).lastElementChild
+    const result = await snapdom(el)
+    expect(payload(result)).toContain('-webkit-text-security:square')
+    expect(payload(result)).not.toContain('secret-code')
+    const actual = (await result.toCanvas()).toDataURL()
+    el.className = ''
+    el.style.setProperty('-webkit-text-security', 'square')
+    expect(actual).toBe((await snapdom.toCanvas(el)).toDataURL())
+    expect(el.textContent).toBe('secret-code')
+  })
+
+  it.runIf(CSS.supports('-webkit-text-security', 'disc'))('masks direct text and fields while honoring a visible child', async () => {
+    const el = mount(`<section><style>.private-code {-webkit-text-security:disc}</style>
+      <div><span class="private-code">secret-code<b style="-webkit-text-security:none">public</b></span>
+      <input class="private-code" value="secret-input"><textarea class="private-code">secret-note</textarea></div></section>`).lastElementChild
+    const out = payload(await snapdom(el))
+    expect(out).not.toContain('secret-')
+    expect(out).toContain('public')
+    expect(out).toContain('•'.repeat('secret-code'.length))
+  })
+
+  // Ink, not the payload: without the property in the scan the PNG painted the clear text.
+  it.runIf(CSS.supports('-webkit-text-security', 'disc')).each([
+    ['an inline style above the root', '<div style="-webkit-text-security:disc"><p>secret-code</p></div>'],
+    ['a rule, on generated text', '<style>.m{-webkit-text-security:disc}.m::after{content:"secret-code"}</style><div><p class="m"></p></div>'],
+  ])('paints the mask set by %s', async (_, html) => {
+    const ink = async (el) => {
+      el.style.cssText = 'margin:0;width:200px;font:20px Arial'
+      const canvas = await snapdom.toCanvas(el, { dpr: 1, burst: false })
+      return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.filter((v, i) => i % 4 === 3).join()
+    }
+    const el = mount(html).parentElement.querySelector('p')
+    expect(payload(await snapdom(el, { burst: false }))).not.toContain('secret-code')
+    const masked = await ink(el)
+    const bullets = mount('<div style="-webkit-text-security:disc"><p>aaaaaaaaaaa</p></div>').querySelector('p')
+    expect(masked).toBe(await ink(bullets))
+    const clear = mount('<div><p>secret-code</p></div>').querySelector('p')
+    expect(masked).not.toBe(await ink(clear))
+  })
+
+  it.runIf(CSS.supports('-webkit-text-security', 'disc'))('keeps a masked number out of the markup and its length in the field', async () => {
+    const el = mount('<div><input type="number" style="-webkit-text-security:disc" value="4242.5"></div>')
+    const out = payload(await snapdom(el))
+    expect(out).not.toContain('4242')
+    expect(out).toContain('value="0000.0"')
+    expect(el.querySelector('input').value).toBe('4242.5')
   })
 })
 

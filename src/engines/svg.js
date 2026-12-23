@@ -121,29 +121,23 @@ function internInlineStyles(foString, fo) {
   if (isSafari()) return foString
   const styleClose = foString.indexOf('</style>')
   if (styleClose === -1) return foString
-  // Author <style> text can contain what the attribute regex matches, so only the spans
-  // outside <style> elements are transformed. The rules go into the engine's own style tag.
-  const segments = []
-  let cursor = styleClose
-  // The span regex can only match at a literal '<style', which indexOf finds without it.
-  if (foString.indexOf('<style', styleClose) !== -1) {
-    const STYLE_SPAN = /<style\b[^>]*>[\s\S]*?<\/style>/g
-    let sm
-    STYLE_SPAN.lastIndex = styleClose
-    while ((sm = STYLE_SPAN.exec(foString))) {
-      segments.push({ text: foString.slice(cursor, sm.index), intern: true })
-      segments.push({ text: sm[0], intern: false })
-      cursor = STYLE_SPAN.lastIndex
-    }
-  }
-  segments.push({ text: foString.slice(cursor), intern: true })
+  // XMLSerializer escapes angle brackets in text and attributes, but leaves quotes in
+  // text. Only a match inside a tag can become CSS: the next bracket closes that tag. Looking
+  // back for the one that opened it crossed every data: URL written before the style
+  // (20 images, 28 MB: 146 to 155 ms). Keep the offset for the rewrite.
+  const attrs = []
   const counts = new Map()
-  const ATTR = / style="([^"]*)"/g
+  const ATTR = / style="([^"<>]*)"/g
+  ATTR.lastIndex = styleClose
   let m
-  for (const seg of segments) {
-    if (!seg.intern) continue
-    ATTR.lastIndex = 0
-    while ((m = ATTR.exec(seg.text))) counts.set(m[1], (counts.get(m[1]) || 0) + 1)
+  while ((m = ATTR.exec(foString))) {
+    const next = foString.indexOf('<', ATTR.lastIndex)
+    if (next !== -1 && next < foString.indexOf('>', ATTR.lastIndex)) {
+      ATTR.lastIndex = next
+      continue
+    }
+    attrs.push(m.index, m[1])
+    counts.set(m[1], (counts.get(m[1]) || 0) + 1)
   }
   // Worth it only when real bytes repeat: singletons stay inline (a rule per unique node
   // would add cascade work for nothing), and a page with little repetition skips the pass.
@@ -151,24 +145,26 @@ function internInlineStyles(foString, fo) {
   for (const [css, n] of counts) { if (n > 1) saved += (n - 1) * css.length }
   if (saved < 2048) return foString
   if (foString.includes(' data-sdi=')) return foString
-  const protectedStyles = inlineStylesThatMustStay(fo, segments.some(s => !s.intern), foString.includes('data-snapdom-asset'))
+  const protectedStyles = inlineStylesThatMustStay(fo, foString.includes('<style', styleClose), foString.includes('data-snapdom-asset'))
   if (protectedStyles === null) return foString
   const tokens = new Map()
   let nextToken = 0
   const rules = []
-  const swap = (full, css) => {
-    if ((counts.get(css) || 0) < 2 || protectedStyles.has(css)) return full
+  let out = ''
+  let cursor = styleClose
+  for (let i = 0; i < attrs.length; i += 2) {
+    const at = attrs[i], css = attrs[i + 1]
+    if (counts.get(css) < 2 || protectedStyles.has(css)) continue
     let t = tokens.get(css)
     if (t === undefined) {
       t = 'i' + (nextToken++).toString(36)
       tokens.set(css, t)
       rules.push(`[data-sdi="${t}"]{${css}}`)
     }
-    return ` data-sdi="${t}"`
+    out += foString.slice(cursor, at) + ` data-sdi="${t}"`
+    cursor = at + css.length + ' style=""'.length
   }
-  let out = ''
-  for (const seg of segments) out += seg.intern ? seg.text.replace(ATTR, swap) : seg.text
-  return foString.slice(0, styleClose) + rules.join('') + out
+  return foString.slice(0, styleClose) + rules.join('') + out + foString.slice(cursor)
 }
 
 /** A data: URL shorter than this stays where it is written: a form-control icon costs less

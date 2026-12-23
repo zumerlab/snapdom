@@ -90,6 +90,7 @@ The first plugin that returns a value wins:
   original layout.
 - Return **`null`** → the node is skipped entirely.
 - Return **`undefined`** → continue with the normal pipeline.
+- Throw or reject to stop the capture. This also applies to a nested element, so a failed redaction cannot fall back to the original content.
 
 ```js
 export function redactEmails() {

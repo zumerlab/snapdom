@@ -1,5 +1,5 @@
 /**
- * Inline every <img> and SVG <image> (since #341) in the clone as a data URL: an svg-as-image
+ * Inline every <img>, image input and SVG <image> in the clone as a data URL: an svg-as-image
  * document loads no external resources. An <img> that cannot be fetched keeps its box and shows
  * a sized placeholder (nothing with `placeholders: false`).
  *
@@ -31,7 +31,7 @@ function getSvgImageHref(el) {
  * The box a placeholder takes when the image never loaded: data-snapdom-width/height, then the
  * inline style, then the width/height attributes, then what the element reports, then 100x100.
  * A failed image has no natural size, so only these hints keep the layout from collapsing.
- * @param {HTMLImageElement} img
+ * @param {HTMLImageElement|HTMLInputElement} img
  * @returns {{ width: number, height: number }}
  */
 function extractImageDimensions(img) {
@@ -49,42 +49,47 @@ function extractImageDimensions(img) {
 }
 
 function ensureSize(img, width, height) {
+  // An image input has no naturalWidth/Height. Keep its intrinsic size on success.
+  if (width === undefined && img.localName === 'input') return
   img.width ||= width ?? (img.naturalWidth || 100)
   img.height ||= height ?? (img.naturalHeight || 100)
 }
 
 /**
- * Inline every <img> and SVG <image> in the clone, six at a time. A failed <img> fetch tries
- * `fallbackURL` (string or async callback), then a grey "img" box of the estimated size with an
+ * Inline every <img>, image input and SVG <image>, six at a time. A failed HTML image fetch tries
+ * `fallbackURL` (string or, for <img>, async callback), then a grey "img" box of the estimated size with an
  * `image-fallback` session warning. Also runs on the differential path (diff.js).
  * Pinned by __tests__/modules.images.test.js.
- * @param {Element} clone - the clone, or the <img> itself when that is the capture root
+ * @param {Element} clone - the clone, including the image itself when it is the capture root
  * @param {object} [options={}] - capture context; reads useProxy, fallbackURL, placeholders
  * @param {{warnings?: Array|null}|null} [session=null] - the run that takes the warning
  * @returns {Promise<void>}
  */
 export async function inlineImages(clone, options = {}, session = null) {
-  // querySelectorAll only matches descendants: when the capture root is itself an
-  // <img>, it must be included or its src stays external and svg-as-image won't load it.
-  const imgs = Array.from(clone.querySelectorAll('img'))
-  if (clone.tagName === 'IMG') imgs.unshift(clone)
-  /** @param {HTMLImageElement} img */
+  // querySelectorAll only matches descendants. Include a root image or image button too.
+  const imgs = Array.from(clone.querySelectorAll('img,input[type="image" i]'))
+  if (clone.tagName === 'IMG' || (clone.localName === 'input' && clone.type === 'image')) imgs.unshift(clone)
+  /** @param {HTMLImageElement|HTMLInputElement} img */
   const processImg = (img) => {
-    // Normalize src/srcset/sizes to a single concrete URL. currentSrc stays empty on the
-    // detached clone until the candidate loads (Chromium/Firefox), so derive a candidate
-    // from srcset before stripping it: never demote a sourced img to a source-less one.
-    if (!img.getAttribute('src')) {
-      const eff = img.currentSrc || img.src || pickSrcsetCandidate(img.getAttribute('srcset'), img) || ''
-      if (eff) img.setAttribute('src', eff)
+    let raw = img.getAttribute('src')
+    if (img.localName === 'input') {
+      // Buttons ignore srcset. An empty src can resolve to the page's own address.
+      if (!raw?.trim()) return img.removeAttribute('src')
+    } else {
+      // currentSrc stays empty on the detached clone until the candidate loads
+      // (Chromium/Firefox), so derive a candidate from srcset before stripping it.
+      if (!raw) {
+        raw = img.currentSrc || img.src || pickSrcsetCandidate(img.getAttribute('srcset'), img)
+        if (raw) img.setAttribute('src', raw)
+      }
+      img.removeAttribute('srcset')
+      img.removeAttribute('sizes')
     }
-
-    img.removeAttribute('srcset')
-    img.removeAttribute('sizes')
 
     // Already inline: leave it. Re-assigning re-decoded it (61 ms of a 180 ms gallery
     // pipeline, 26 MB of base64) and kept a multi-MB cache key pointing at itself. Read the
     // attribute raw: the `src` GETTER re-serializes every payload.
-    if ((img.getAttribute('src') || '').startsWith('data:')) {
+    if (raw?.startsWith('data:')) {
       return ensureSize(img)
     }
     const src = img.src || ''
@@ -112,10 +117,10 @@ export async function inlineImages(clone, options = {}, session = null) {
       if (r.blob) img.__snapdomBlob = r.blob
       return ensureSize(img)
     }
-    // Try fallbackURL (string or callback)
+    // The callback contract promises an HTMLImageElement. Static fallbacks also serve buttons.
     const { width: fbW, height: fbH } = extractImageDimensions(img)
     const { fallbackURL } = options || {}
-    if (fallbackURL) {
+    if (fallbackURL && (typeof fallbackURL === 'string' || img.localName === 'img')) {
       try {
         const fallbackUrl =
           typeof fallbackURL === 'function'

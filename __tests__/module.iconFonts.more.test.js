@@ -48,6 +48,26 @@ describe('isIconFont heuristics', () => {
 })
 
 describe('materialIconToImage', () => {
+  it('respects excluded hosts and stops waiting for an unresponsive fallback font', async () => {
+    const options = { family: 'Material Symbols Outlined', variation: "'FILL' 1" }
+    const original = mod.ICON_FONT_URLS.materialIconsFilled
+    mod.ICON_FONT_URLS.materialIconsFilled = 'https://fonts.example/filled.woff2'
+    const load = vi.spyOn(FontFace.prototype, 'load').mockImplementation(() => new Promise(() => {}))
+    try {
+      await mod.materialIconToImage('home', { ...options, domains: ['fonts.example'] })
+      expect(load).not.toHaveBeenCalled()
+      vi.useFakeTimers()
+      const pending = mod.materialIconToImage('home', options)
+      expect(load).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect((await pending).dataUrl).toMatch(/^data:image\//)
+    } finally {
+      vi.useRealTimers()
+      load.mockRestore()
+      mod.ICON_FONT_URLS.materialIconsFilled = original
+    }
+  })
+
   it('returns object with dataUrl, width, height', async () => {
     const out = await mod.materialIconToImage('home', { fontSize: 24 })
     expect(out).toBeDefined()

@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { snapdom } from '../src/index.js'
 import { __diffStats } from '../src/core/diff.js'
 import { sanitizeCloneForXHTML } from '../src/utils/capture.helpers.js'
+import { htmlExport } from '../packages/plugins/html-export.js'
 
 /**
  * #8: the XHTML sanitizer walked descendants only, so a framework directive or an
@@ -30,6 +31,32 @@ afterEach(() => {
 })
 
 describe('root attribute sanitizing (#8)', () => {
+  it('drops inline cursor images from documents and keeps ordinary cursor styles', async () => {
+    const path = '/__tests__/fixtures/bh-1x.svg'
+    const root = mount(`<div style="cursor:url(${path}), auto"><span style="cursor:help">label</span></div>`)
+    const result = await snapdom(root, { plugins: [htmlExport()] })
+    for (const markup of [await (await result.toBlob()).text(), await result.toHtml()]) {
+      expect(markup).not.toContain(path)
+      expect(markup).toMatch(/cursor:\s*help/)
+    }
+    expect(root.style.cursor).toContain(path)
+  })
+
+  it('drops event attributes and script URLs from exported markup without changing the page', async () => {
+    const root = mount('<div onclick=""><a href="#keep">link</a><a>other</a>' +
+      '<svg><a xlink:href="javascript:"><animate onbegin="" /></a></svg></div>')
+    root.querySelectorAll('a')[1].setAttribute('href', '  JaVa\nScRiPt:')
+    const original = root.outerHTML
+    const result = await snapdom(root, { plugins: [htmlExport()] })
+    for (const markup of [await (await result.toBlob()).text(), await result.toHtml()]) {
+      expect(markup).not.toMatch(/\s(?:onclick|onbegin|xlink:href)=|javascript:/i)
+      expect(markup.match(/\shref=/g)).toHaveLength(1)
+      expect(markup).toContain('href="#keep"')
+      expect(markup).toContain('other')
+    }
+    expect(root.outerHTML).toBe(original)
+  })
+
   it('parses the dirty attribute names onto the root (control)', () => {
     const el = mount(`<div ${DIRTY_ATTRS}></div>`)
     for (const name of ['@click', 'v-if', 'on:click', 'bind:value', ':class', 'foo:bar', 'x-data']) {

@@ -743,13 +743,13 @@ export function neutralizeRootMarginCollapse(originalEl, cloneRoot, nodeMap, sta
 const XMLNS_ALLOWED_PREFIXES = new Set(['xml', 'xlink'])
 const XML_ATTR_NAME = /^[A-Za-z_:][\w.:-]*$/
 
-/** True when an attribute name can't survive XHTML serialization (or is a framework directive). */
+/** Names to drop from the static export, including inline event handlers. */
 function isInvalidXHTMLAttr(name, stripFrameworkDirectives) {
   // The HTML parser accepts almost any attribute name and XMLSerializer writes it verbatim:
   // `<img \/>` yields an attribute called `\`, the tag comes out as `\=""` and the SVG fails
   // to decode. ASCII only on purpose: Firefox's XML parser (XML 1.0 4th edition) rejects
   // later-Unicode names that Chromium and WebKit take, and a dropped attribute costs nothing.
-  if (!XML_ATTR_NAME.test(name)) return true
+  if (!XML_ATTR_NAME.test(name) || /^on[a-z]/i.test(name)) return true
   // `xmlns` set through setAttribute is a plain attribute beside the element's real
   // namespace, which XMLSerializer writes too. Any other value, even with a trailing
   // space, leaves two xmlns attributes on one tag and the SVG fails to decode (#511).
@@ -803,21 +803,34 @@ const BASE64_DATA_URL = /^data:[^,]{0,120};base64,/
 export function sanitizeCloneForXHTML(root, opts = {}) {
   if (!root) return
   const { stripFrameworkDirectives = true } = opts
-  const verdicts = new Map() // attribute name to drop verdict, pure in (name, flag)
+  const verdicts = new Map() // classify each attribute name once per capture
   const scrubEl = (el) => {
     // Names, not Attr nodes: el.attributes builds a NamedNodeMap and an Attr per attribute
     // on every clone element. The names array is a snapshot, so removing while looping is safe.
     for (const name of el.getAttributeNames()) {
-      let bad = verdicts.get(name)
-      if (bad === undefined) verdicts.set(name, bad = isInvalidXHTMLAttr(name, stripFrameworkDirectives))
-      if (bad) { el.removeAttribute(name); continue }
-      const value = el.getAttribute(name)
-      // A base64 payload is XML-safe by alphabet: skip the regex over multi-MB inlined images.
-      if (value === null || BASE64_DATA_URL.test(value) || !HAS_INVALID_XML.test(value)) continue
-      const cv = stripInvalidXML(value)
-      if (cv !== value) {
-        try { el.setAttribute(name, cv) } catch { /* read-only attr */ }
+      let action = verdicts.get(name)
+      if (action === undefined) {
+        action = isInvalidXHTMLAttr(name, stripFrameworkDirectives) ? 'drop'
+          : /^(?:href|xlink:href|src|action|formaction|data)$/i.test(name) ? 'url' : 'keep'
+        verdicts.set(name, action)
       }
+      if (action === 'drop') { el.removeAttribute(name); continue }
+      let value = el.getAttribute(name)
+      // A base64 payload is XML-safe by alphabet: skip the regex over multi-MB inlined images.
+      if (value === null || BASE64_DATA_URL.test(value)) continue
+      if (HAS_INVALID_XML.test(value)) {
+        const cv = stripInvalidXML(value)
+        if (cv !== value) {
+          try { el.setAttribute(name, cv) } catch { /* read-only attr */ }
+          value = cv
+        }
+      }
+      // SVG opened as a document can navigate. URL parsing ignores tabs and line breaks.
+      if (action === 'url' && /^\s*j/i.test(value) && /^javascript:/i.test(value.trimStart().replace(/[\t\r\n]/g, ''))) {
+        el.removeAttribute(name)
+      }
+      // The pointer is outside a static capture. An inline cursor can still fetch a file.
+      if (name === 'style' && el.style?.cursor.includes('url(')) el.style.removeProperty('cursor')
     }
   }
   // The walker yields descendants only, so the root is scrubbed here: an invalid attribute

@@ -104,6 +104,50 @@ describe('inlineImages', () => {
 
 })
 
+describe('inlineImages – image buttons', () => {
+  let doc
+  beforeEach(() => {
+    vi.clearAllMocks()
+    doc = document.implementation.createHTMLDocument()
+  })
+
+  it.each(['root', 'descendant'])('inlines a %s button without inventing dimensions', async mode => {
+    const src = `https://images.example/${mode}.png`
+    doc.body.innerHTML = `<input type="IMAGE" src="${src}" alt="Submit">`
+    const button = doc.body.firstChild
+    snapFetch.mockResolvedValueOnce({ ok: true, data: 'data:image/png;base64,AAAA' })
+    await inlineImages(mode === 'root' ? button : doc.body)
+    expect(snapFetch.mock.calls.map(([url]) => url)).toEqual([src])
+    expect(button.src).toBe('data:image/png;base64,AAAA')
+    expect(button.alt).toBe('Submit')
+    expect(button.hasAttribute('width')).toBe(false)
+    expect(button.hasAttribute('height')).toBe(false)
+  })
+
+  it('does not fetch missing, empty or unrelated input sources', async () => {
+    doc.body.innerHTML = '<input type="image" srcset="other.png 1x"><input type="image" src="">' +
+      '<input type="image" src=" "><input type="text" src="ignored.png">'
+    await inlineImages(doc.body)
+    expect(snapFetch).not.toHaveBeenCalled()
+  })
+
+  it('inlines a static fallback on failure', async () => {
+    doc.body.innerHTML = '<input type="image" src="https://images.example/missing.png">'
+    snapFetch.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true, data: 'data:image/png;base64,BBBB' })
+    await inlineImages(doc.body, { fallbackURL: 'https://images.example/replacement.png' })
+    expect(doc.body.firstChild.src).toBe('data:image/png;base64,BBBB')
+  })
+
+  it('replaces a failed source without passing the input to an img-only callback', async () => {
+    doc.body.innerHTML = '<input type="image" src="https://images.example/offline.png" width="40" height="20">'
+    const fallbackURL = vi.fn()
+    snapFetch.mockResolvedValueOnce({ ok: false })
+    await inlineImages(doc.body, { fallbackURL, placeholders: false })
+    expect(fallbackURL).not.toHaveBeenCalled()
+    expect(decodeURIComponent(doc.body.firstChild.src)).toContain('width="40" height="20"></svg>')
+  })
+})
+
 describe('inlineImages – extra coverage', () => {
   let wrap
 

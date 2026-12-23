@@ -283,7 +283,7 @@ export async function captureDOM(element, options, session = createCaptureSessio
     }
   }
   try {
-    await ligatureIconToImage(state.clone, state.element, state.nodeMap)
+    await ligatureIconToImage(state.clone, state.element, state.nodeMap, options.excludeFonts?.domains)
   } catch { /* non-blocking */ }
   try {
     const styleMap = session.styleMap
@@ -302,7 +302,7 @@ export async function captureDOM(element, options, session = createCaptureSessio
   const assetsPhase = (async () => {
     await Promise.all([
       runIdle(() => inlineImages(state.clone, state.options, session)),
-      runIdle(() => inlineBackgroundImages(state.element, state.clone, state.styleCache, state.options, state.nodeMap, plainBg)),
+      runIdle(() => inlineBackgroundImages(state.element, state.clone, state.styleCache, state.options, state.nodeMap, plainBg, session)),
     ])
     // The svg rasterizer misrenders backdrop-filter (#457): pre-compose it from the inlined
     // clone. A failure loses the effect, nothing more.

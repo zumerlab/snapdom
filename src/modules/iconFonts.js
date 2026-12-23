@@ -11,6 +11,7 @@
 import { markInternalNode } from '../utils/ownership.js'
 import { fontsSettled } from '../utils/browser.js'
 import { debugWarn } from '../utils/debug.js'
+import { excludedFontURL } from '../utils/helpers.js'
 
 /** Families treated as icon fonts with no configuration. `iconFonts` adds to this list. */
 export const defaultIconFonts = [
@@ -206,9 +207,10 @@ function parseAxes(variation = '') {
  * @param {string} cssFamily
  * @param {string} className - the element's class list, where Material puts the style
  * @param {Record<string, number>} axes - from parseAxes
+ * @param {string[]} [domains] - excluded font hosts
  * @returns {Promise<{familyForMeasure: string, familyForCanvas: string}>}
  */
-async function ensureLigatureCanvasFont(cssFamily, className, axes) {
+async function ensureLigatureCanvasFont(cssFamily, className, axes, domains) {
   const fam = String(cssFamily || '')
   const lowerFam = fam.toLowerCase()
   const cls = String(className || '').toLowerCase()
@@ -246,22 +248,26 @@ async function ensureLigatureCanvasFont(cssFamily, className, axes) {
   }
 
   // If no override (either outlined or missing static), keep Symbols
-  if (!pick) {
+  if (!pick || excludedFontURL(pick.url, domains, document.baseURI)) {
     return { familyForMeasure: fam, familyForCanvas: fam }
   }
 
   if (!loadedCanvasFamilies.has(pick.alias)) {
+    let timer
     try {
       const ff = new FontFace(pick.alias, `url(${pick.url})`, { style: 'normal', weight: '400' })
       // Load BEFORE registering, and memoize the failure, or a font that cannot load is re-added
       // as a dead FontFace once per icon per capture for the page's lifetime.
-      await ff.load()
+      // FontFace.load cannot be aborted. Give it the same budget as a font file fetch.
+      await Promise.race([ff.load(), new Promise((_, reject) => { timer = setTimeout(reject, 3000) })])
       document.fonts.add(ff)
       loadedCanvasFamilies.set(pick.alias, true)
     } catch {
       // If loading fails, stay on Symbols, and remember so the next capture does not retry.
       loadedCanvasFamilies.set(pick.alias, false)
       return { familyForMeasure: fam, familyForCanvas: fam }
+    } finally {
+      clearTimeout(timer)
     }
   }
   if (loadedCanvasFamilies.get(pick.alias) === false) {
@@ -309,6 +315,7 @@ function resolvePaintColor(cs) {
  * @param {string} [opts.color='#000']
  * @param {string} [opts.variation=''] - font-variation-settings, read for the FILL axis
  * @param {string} [opts.className=''] - where Symbols puts the style (outlined, rounded, sharp)
+ * @param {string[]} [opts.domains] - excluded font hosts
  * @returns {Promise<{dataUrl: string, width: number, height: number}>}
  */
 export async function materialIconToImage(
@@ -319,7 +326,8 @@ export async function materialIconToImage(
     fontSize = 32,
     color = '#000',
     variation = '',
-    className = ''
+    className = '',
+    domains
   } = {}
 ) {
   const fam = String(family || '').replace(/^['"]+|['"]+$/g, '')
@@ -327,7 +335,7 @@ export async function materialIconToImage(
   const axes = parseAxes(variation)
 
   const { familyForMeasure, familyForCanvas } =
-    await ensureLigatureCanvasFont(fam, className, axes)
+    await ensureLigatureCanvasFont(fam, className, axes, domains)
 
   await ensureMaterialFontsReady(familyForCanvas.replace(/^["']+|["']+$/g, ''), fontSize)
 
@@ -382,9 +390,10 @@ export async function materialIconToImage(
  * @param {Element} cloneRoot
  * @param {Element} sourceRoot
  * @param {Map<Node, Node>} [nodeMap] - clone to source, built by deepClone
+ * @param {string[]} [domains] - excluded font hosts
  * @returns {Promise<number>} how many nodes were replaced
  */
-export async function ligatureIconToImage(cloneRoot, sourceRoot, nodeMap = new Map()) {
+export async function ligatureIconToImage(cloneRoot, sourceRoot, nodeMap = new Map(), domains) {
   if ((cloneRoot?.nodeType !== 1)) return 0
 
   const selector = '.material-icons, [class*="material-symbols"]'
@@ -437,7 +446,8 @@ export async function ligatureIconToImage(cloneRoot, sourceRoot, nodeMap = new M
         fontSize: size,
         color,
         variation,
-        className
+        className,
+        domains
       })
 
       el.textContent = ''

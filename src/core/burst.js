@@ -170,10 +170,16 @@ function disposeState(element, state) {
   state.retainedFrameDriven = false
 }
 
+// Exclusion selectors aren't in the page's stylesheet scan. Sibling combinators and
+// pseudo-classes can depend on nodes outside a dirty subtree or even the capture root.
+function untrackedExclusion(exclude) {
+  return exclude?.length && exclude.some?.(sel => /[:+]|~(?!=)/.test(sel))
+}
+
 /** Trees holding a source whose next frame cannot be inferred from DOM or events bypass
  *  auto-burst entirely; normal DOM keeps it. One traversal, crossing open shadow roots. */
-export function isAutoBurstSafe(element) {
-  if (knownFrameDriven.has(element)) return false
+export function isAutoBurstSafe(element, exclude) {
+  if (knownFrameDriven.has(element) || untrackedExclusion(exclude)) return false
   safetyScans.delete(element)
   const scopes = [element]
   const controls = []
@@ -1042,6 +1048,11 @@ export function captureWithBurst(element, userOptions, context, runCapture, make
       // threw, and the next call served the PREVIOUS frame as fresh. A rejection leaves every
       // flag as it was, so pending mutations stay pending.
       if (!isOneOff && !state.disposed) {
+        // A beforeSnap or beforeClone hook can add an exclusion after the safety scan.
+        if (context.plugins.length && untrackedExclusion(context.exclude)) {
+          disposeState(element, state)
+          return result
+        }
         state.dirty = false
         state.dirtyRoots = new Set()
         state.lastNative = native

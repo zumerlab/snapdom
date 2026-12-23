@@ -30,6 +30,19 @@ function inlineStyleOf(res, selector) {
 }
 
 const RED = [255, 0, 0, 255]
+
+it.each([
+  ['marker', '<ul><li>Item</li></ul>', 'li', 'list-style-image'],
+  ['pseudo', '<div class="image-after"></div>', '.image-after::after', 'content'],
+])('embeds the %s image without keeping the external URL in its class', async (_, markup, selector, prop) => {
+  const path = '/__tests__/fixtures/bh-1x.svg'
+  const host = mount(markup, `${selector}{${prop}:url("${path}")}`)
+  const result = await snapdom(host, { burst: false })
+  const svg = decodeURIComponent(result.url)
+  expect(svg).toContain('data:image/svg+xml')
+  expect(svg).not.toContain(path)
+})
+
 // A 92x72 box: 6px transparent border, 20px padding, 40x20 content. (10, 10) is padding.
 const BADGE = 'display:block;background-color:rgb(255,0,0);padding:20px;border:6px dashed transparent;width:40px;height:20px'
 

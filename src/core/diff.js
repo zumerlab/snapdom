@@ -323,13 +323,13 @@ async function diffCapture(element, state, context, animated) {
       }
     }
     sanitizeCloneForXHTML(sub)
-    try { await ligatureIconToImage(sub, src, delta) } catch { /* parity with full: non-blocking */ }
+    try { await ligatureIconToImage(sub, src, delta, context.excludeFonts?.domains) } catch { /* parity with full: non-blocking */ }
     try {
       pinIconStruts([sub, ...sub.querySelectorAll('*')], R.styleMap, delta, context.__iconMatchers)
     } catch { /* parity with full: non-blocking */ }
     await Promise.all([
       inlineImages(sub, context, frame),
-      inlineBackgroundImages(src, sub, R.styleCache, context, delta, R.plainBg),
+      inlineBackgroundImages(src, sub, R.styleCache, context, delta, R.plainBg, frame),
     ])
     if (context.compress) {
       try {

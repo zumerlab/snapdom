@@ -3,6 +3,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { commands } from 'vitest/browser'
 import { snapdom } from '../src/api/snapdom.js'
+import { htmlExport } from '../packages/plugins/html-export.js'
 
 describe('result.warnings', () => {
   afterEach(() => { document.body.innerHTML = '' })
@@ -14,6 +15,18 @@ describe('result.warnings', () => {
     const res = await snapdom(el, { cache: 'disabled' })
     expect(Array.isArray(res.warnings)).toBe(true)
     expect(res.warnings.length).toBe(0)
+  })
+
+  it('clears an unreadable background URL in HTML and SVG and reports the missing layer', async () => {
+    const src = await commands.serveCrossOriginJpeg('demos/assets/wolf.jpg')
+    const el = document.createElement('div')
+    el.style.cssText = `width:40px;height:40px;background:red url("${src}")`
+    document.body.appendChild(el)
+    const result = await snapdom(el, { plugins: [htmlExport()] })
+    expect(await result.toHtml()).not.toContain(src)
+    expect(decodeURIComponent(result.url)).not.toContain(src)
+    expect(result.warnings.some(w => w.code === 'image-fallback' && w.message.includes('background-image'))).toBe(true)
+    expect(el.style.backgroundImage).toContain(src)
   })
 
   it('failed image → placeholder records image-fallback', async () => {

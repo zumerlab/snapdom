@@ -103,15 +103,19 @@ describe('snapdom.preCapture', () => {
     expect(reads).not.toHaveBeenCalled()
   })
 
-  it('does not learn a capture whose impure plugin prevents automatic burst', async () => {
+  it.each([
+    ['an impure plugin', false, undefined],
+    ['a sibling exclusion', true, '.flag + p'],
+  ])('does not learn a capture when %s prevents automatic burst', async (_reason, pure, exclude) => {
     snapdom.preCapture()
     const { card, button } = scene()
     let hooks = 0
-    const plugin = { name: 'impure-prefetch', afterClone(state) { hooks++; return state } }
+    const plugin = { name: 'observe-prefetch', pure, afterClone(state) { hooks++; return state } }
     fire(button, 'pointerdown')
-    await snapdom(card, { plugins: [plugin] })
+    await snapdom(card, { plugins: [plugin], exclude })
     expect(hooks).toBe(1)
 
+    card.querySelector('p').textContent = 'changed'
     fire(button, 'pointerenter')
     await settle()
     expect(hooks).toBe(1)

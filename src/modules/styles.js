@@ -140,6 +140,7 @@ function readableProps(universe) {
 function snapshotComputedStyleFull(style, options = {}, el = null, universe = null) {
   const out = {}
   const excludeStyleProps = options.excludeStyleProps
+  let markerImage = false
   const readProp = (prop) => {
     if (excludeStyleProps) {
       if (excludeStyleProps instanceof RegExp && excludeStyleProps.test(prop)) return
@@ -150,8 +151,9 @@ function snapshotComputedStyleFull(style, options = {}, el = null, universe = nu
     // A large data: background is left to the background pass too (it reads the live value):
     // kept here it sat in the class rule at full size beside the copy that pass writes, which
     // is the one compress downsamples and the one several nodes share (#600).
-    if ((prop === 'background-image' || prop === 'content') && val.includes('url(') &&
+    if ((prop === 'background-image' || prop === 'content' || prop === 'list-style-image') && val.includes('url(') &&
         (!val.includes('data:') || (prop === 'background-image' && val.length >= 1024))) {
+      if (prop === 'list-style-image') markerImage = true
       val = 'none'
     }
     out[prop] = val
@@ -237,7 +239,7 @@ function snapshotComputedStyleFull(style, options = {}, el = null, universe = nu
 
   // Read from the live declaration, not `out`, so excludeStyleProps or the url() rewrite cannot
   // hide it. Non-enumerable, so key iteration never sees it.
-  Object.defineProperty(out, '__needsBgInline', { value: computeNeedsBgInline(style), enumerable: false })
+  Object.defineProperty(out, '__needsBgInline', { value: markerImage || computeNeedsBgInline(style), enumerable: false })
 
   // #362: Tailwind's * { border: 0 solid } renders incorrectly in capture.
   // When all border widths are 0, normalize to border: none for unambiguous output.
@@ -916,6 +918,7 @@ function normalizeInlineStyleToComputed(source, clone, computed, attr, animated)
  * @param {object} [sessionOrCtx] - the session cache (styleMap / styleCache / nodeMap), a
  *   ready ctx, or nothing for an isolated one-off call
  * @param {object} [opts] - capture options: cache, embedFonts, excludeStyleProps
+ * @returns {true|undefined} true when the browser masks this element's text
  */
 export function inlineAllStyles(source, clone, sessionOrCtx, opts) {
   if (source.tagName === 'STYLE') return
@@ -1072,4 +1075,6 @@ export function inlineAllStyles(source, clone, sessionOrCtx, opts) {
     else snapshotKey.set(snap, { flags, key })
   }
   session.styleMap.set(clone, key)
+  const security = snap['-webkit-text-security']
+  if (security && security !== 'none') return true
 }

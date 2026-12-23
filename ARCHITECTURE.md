@@ -113,6 +113,7 @@ and stamp) and the related modules. The list at the top of `burst.js` is the sou
 | State written by script where nothing watches | not observed; use `invalidate: true`. A form control outside the captured root that a sibling rule reads (`input:checked + .box`), a control inside a shadow root on a capture outside burst, and an animation on an ancestor moved through `currentTime` | snapdom.js `main` |
 | Plugins with render hooks | impure hooks suspend automatic memoization; pure hooks may memoize, while diff bails whenever it would skip a required lifecycle hook | plugins.js `hasImpureRenderPlugins` + diff.js |
 | Function-valued capture policies | `filter`, `exclude`, `excludeStyleProps` and `fallbackURL` bypass memoization even when their function identity is unchanged; applicable style/fallback decisions are reevaluated on each new capture | snapdom.js `main` + styles.js |
+| Relational exclusions | An `exclude` selector containing a pseudo-class or sibling combinator bypasses reuse because its match may change outside the dirty subtree | burst.js `isAutoBurstSafe` |
 
 Differential-capture tests require byte equality with a full capture of the same DOM
 state. `tryDiffCapture` returns `null` when it cannot safely reuse the retained clone,
@@ -150,8 +151,10 @@ same page went from 25 wrong lines to 0 in Chromium at 1.25x and from 83 to 0 in
 
 ## Images: what the page has decoded is not read again
 
-Every raster in a capture is embedded as a `data:` URL, downsampled to the resolution its output
-needs (`src/modules/compress.js`, on by default). For an `<img>` the page has already decoded
+SnapDOM embeds supported images as `data:` URLs and downsamples eligible rasters to the resolution
+the output needs (`src/modules/compress.js`, on by default). Retained author styles and external
+SVG references can still name remote assets when the export opens as a document.
+For an `<img>` the page has already decoded
 there is a shorter way than reading the file again: `drawDecodedImages` draws the live element
 to a canvas at its visible size and writes that to the clone, before the passes that read
 sources. On the real-page photo gallery (9 photos, 16 Mpx shown in 0.6) a cold capture went

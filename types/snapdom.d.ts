@@ -484,7 +484,7 @@ export interface SnapdomPlugin {
    * - Node → used as the finished clone for that node (mapped to source, box styles applied)
    * - null → skip the node entirely
    * - undefined → continue with the normal pipeline
-   * Keep checks cheap.
+   * Throwing or rejecting aborts the capture. Keep checks cheap.
    */
   resolveNode?(node: Element, context: CaptureContext): Node | null | undefined | Promise<Node | null | undefined>;
 

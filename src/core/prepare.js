@@ -226,6 +226,7 @@ export async function prepareClone(element, options = {}, session = createCaptur
 
   try {
     clone = await deepClone(element, sessionCache, options)
+    if ('resolveNodeError' in sessionCache) throw sessionCache.resolveNodeError
     // Inside the try, ahead of the undo, so the husks measure the layout the cull read.
     standIns = finishClipHusks(clone, sessionCache.clip, (node, husk) => inlineAllStyles(node, husk, sessionCache, options))
   } catch (e) {

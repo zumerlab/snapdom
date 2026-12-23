@@ -44,7 +44,7 @@
 
 # SnapDOM
 
-SnapDOM is a high-performance DOM engine that captures a rendered element in the browser and exports it as PNG, SVG or canvas. Plugins turn the same capture into self-contained HTML, PDF, editable vectors, GIF, video or context for agents. Everything runs in the page, with no core dependencies.
+SnapDOM is a high-performance DOM engine that captures a rendered element in the browser and exports it as PNG, SVG or canvas. Plugins turn the same capture into HTML, PDF, editable vectors, GIF, video or context for agents. Everything runs in the page, with no core dependencies.
 
 [Documentation and demos](https://snapdom.dev/) · [Technical features](FEATURES.md) · [Official plugins](packages/plugins/README.md) · [SnapStudio for Chrome and Firefox](https://snapdom.dev/snapstudio/) · [简体中文](README_CN.md)
 
@@ -319,9 +319,10 @@ async function refresh(element) {
 - SnapDOM needs a browser DOM. A server-side Node.js process needs a browser environment to run it.
 - Cross-origin images, fonts and stylesheets need readable resources or an appropriate proxy. `crossorigin` does not grant access unless the server also allows it. Cross-origin iframes use placeholders.
 - SVG output includes HTML inside `<foreignObject>`. It is suitable for browsers; support varies in other SVG viewers and document tools.
+- Opening an SVG or HTML export as a document can load external resources from retained stylesheets or SVG references. Treat markup from untrusted pages as untrusted. For a static file to share, use `toBlob({ format: 'png' })` and redact private content before capture.
 - Output depends on browser rendering and image limits; for tall PNG files see [Export a long page](#export-a-long-page). Safari may fall back to PNG when WebP encoding is unavailable.
 - Canvas, video and other changing surfaces are captured fresh. JavaScript CSSOM edits are not observable automatically; use `invalidate: true` after them.
-- Core captures visible input values. Semantic plugins redact sensitive field values in their text/map output, but their attached image needs `redactInputs` or `exclude` if you want those pixels hidden too.
+- Core captures visible input values. A CSS mask alone can leave private data in attributes or generated content. Use `exclude` for private subtrees or a single `redactInputs` plugin with all your rules. A local instance overrides a global one. Semantic plugins mask sensitive field values in their text/map output, but their attached image also needs those capture rules.
 
 [Technical features and browser behavior](FEATURES.md) covers the details.
 
@@ -359,7 +360,7 @@ The main capture pattern remains `snapdom(element, options)`. This guide compare
 | `cache: 'auto'` or `'full'` | Both map to `'soft'` | Usually omit it; `'disabled'` / `false` is for debugging |
 | `compress` controlled embedded image downsampling | Image optimization is on by default; `compress: false` keeps each image's source bytes | Usually remove `compress`; keep `compress: false` when the capture must match the page pixel for pixel |
 | `resolvePicturePlaceholders` / `pictureResolver` configured lazy-image preparation | Responsive/lazy image resolution happens on the clone; these options are no longer documented or supported | Remove the options and handle custom loading/timeouts in your app before capture; the engine still reads `resolvePicturePlaceholders` for internal use, do not rely on it |
-| Some visible input values were redacted | Core masks passwords only | Add `redactInputs()` for other fields |
+| Some visible input values were redacted | Core preserves password and CSS text masks | Add `redactInputs()` for other fields |
 | `afterExport` returns became the next hook's payload, not the caller's result | Returns are ignored; hooks receive the same export payload | Stop chaining through return values; use `defineExports` to produce a different output |
 | Plugins v2.x.x exposed `@zumer/snapdom-plugins/html-in-canvas` | That subpath is removed | Use the core option `engine: 'html-in-canvas'`; browsers without the API get SVG |
 | TypeScript exported `PluginExportFacade` | The named type is removed; `ctx.exports` still provides core exporters | Infer it in `defineExports`, or use `NonNullable<CaptureContext['exports']>` |
@@ -384,7 +385,7 @@ Both modes default to `'hide'`. Per node, `data-capture="exclude"` is checked fi
 
 ### Prefer selectors to callbacks in polling loops
 
-A function-valued `filter`, `exclude`, `excludeStyleProps` or `fallbackURL` turns off memoization and differential recapture, so a polling loop with a predicate pays a full capture on every tick. When the rule can be written as a selector, pass the selector and keep the reuse.
+A simple selector such as `.private` keeps automatic reuse available. Selectors with pseudo-classes such as `:has()` or sibling combinators (`+`, `~`) force a fresh capture because a change elsewhere can affect which nodes must be hidden.
 
 Captures with function-valued `filter`, `exclude`, `excludeStyleProps` or `fallbackURL` run fresh so applicable callbacks can read current application state on each new capture. They do not reuse an unchanged capture or an earlier callback's style/fallback decision. You do not need `invalidate` just because a callback's closure changed:
 
