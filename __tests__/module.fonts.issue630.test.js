@@ -44,7 +44,7 @@ describe('stylesheet addresses (#630)', () => {
 
   it('an @import address with a quote in it does not fail the capture', async () => {
     const style = document.createElement('style')
-    style.textContent = `@import 'data:text/css,a"b';`
+    style.textContent = '@import \'data:text/css,a"b\';'
     document.head.appendChild(style)
     nodes.push(style)
 

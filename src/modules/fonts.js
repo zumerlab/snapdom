@@ -12,7 +12,7 @@
  * @module fonts
  */
 
-import { excludedFontURL, extractURL } from '../utils/helpers'
+import { excludedFontURL, unescapeCssString } from '../utils/helpers'
 import { getStyle } from '../utils/css.js'
 import { cache } from '../core/cache'
 import { isIconFont, isIconFontStylesheet } from '../modules/iconFonts.js'
@@ -237,24 +237,28 @@ function normalizeUrl(u, base) {
   try { return new URL(u, base || location.href).href } catch { return u }
 }
 
-/** Rewrites all relative url(...) using the given baseHref. */
-function rewriteRelativeUrls(cssText, baseHref) {
-  if (!cssText) return cssText
-  // A quoted address may hold a `)`, so it ends at its quote, not at the first bracket.
-  return cssText.replace(
-    /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)'"]+))\s*\)/g,
-    (m, double, single, bare) => {
-      const src = (double ?? single ?? bare ?? '').trim()
-      if (!src || /^data:|^blob:|^https?:|^file:|^about:/i.test(src)) return m
-      return `url("${normalizeUrl(src, baseHref)}")`
-    }
-  )
+// #630: bare URLs cannot consume padding or the start of another url(). Scan runs
+// between escapes so a long data: URL needs no backtracking step per character.
+const QUOTED = /"[^"\\]*(?:\\[\s\S][^"\\]*)*"|'[^'\\]*(?:\\[\s\S][^'\\]*)*'/
+const BARE = /(?=\S)[^\s()'"\\]*(?:\\.[^\s()'"\\]*)*/
+const URL_RE = new RegExp(String.raw`url\(\s*(${QUOTED.source}|${BARE.source})\s*\)`, 'gi')
+// A missing semicolon must not send every @import looking through all later rules.
+const IMPORT_RE = new RegExp(String.raw`@import\s+(?:${URL_RE.source}|(${QUOTED.source}))[^;@{}]*;`, 'gi')
+
+/** Read the same address for rewriting, domain exclusions and fetching. */
+function cssUrl(value) {
+  if (value[0] === '"' || value[0] === "'") value = value.slice(1, -1).trim()
+  return value.includes('\\') ? unescapeCssString(value) : value
 }
 
-// Supports both @import url("...") and @import "..."
-const IMPORT_ANY_RE = /@import\s+(?:url\(\s*(?:"([^"]+)"|'([^']+)'|([^)"']+))\s*\)|"([^"]+)"|'([^']+)')([^;]*);/g
-/** The address an IMPORT_ANY_RE match names, whichever way it was written. */
-const importedUrl = (m) => (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? '').trim()
+/** Rewrites all relative url(...) using the given baseHref. */
+function rewriteRelativeUrls(cssText, baseHref) {
+  return cssText.replace(URL_RE, (token, value) => {
+    const src = cssUrl(value)
+    if (!src || /^data:|^blob:|^https?:|^file:|^about:/i.test(src)) return token
+    return `url("${normalizeUrl(src, baseHref)}")`
+  })
+}
 
 const MAX_IMPORT_DEPTH = 4
 
@@ -283,15 +287,13 @@ async function inlineImportsAndRewrite(cssText, ownerHref, useProxy, debug, doma
 
     let out = ''
     let last = 0
-    let m
-    // Own regex per call: IMPORT_ANY_RE is module-level and /g, and this recurses into each
-    // imported sheet, so a shared lastIndex skipped every import after the first nested one.
-    const importRe = new RegExp(IMPORT_ANY_RE.source, 'g')
-    while ((m = importRe.exec(text))) {
+    // matchAll gives each nested sheet its own cursor.
+    for (const m of text.matchAll(IMPORT_RE)) {
       out += text.slice(last, m.index)
-      last = importRe.lastIndex
+      last = m.index + m[0].length
 
-      const rawUrl = importedUrl(m)
+      const rawUrl = cssUrl(m[1] ?? m[2])
+      if (!rawUrl) continue
       const absUrl = normalizeUrl(rawUrl, baseHref)
       if (excludedFontURL(absUrl, domains)) continue
 
@@ -325,8 +327,6 @@ async function inlineImportsAndRewrite(cssText, ownerHref, useProxy, debug, doma
   return rewritten
 }
 
-/** Regexes local to embedCustomFonts */
-const URL_RE = /url\((?:"([^"]+)"|'([^']+)'|([^"')]+))\)/g
 const FACE_RE = /@font-face[^{}]*\{[^}]*\}/g
 
 /** One descriptor's value out of a raw @font-face block. The last declaration may have no
@@ -440,8 +440,8 @@ function recipeFace(block, baseHref) {
   const parts = []
   let last = 0
   for (const m of block.matchAll(URL_RE)) {
-    const raw = extractURL(m[0])
-    if (!raw) continue
+    const raw = cssUrl(m[1])
+    if (!raw || raw.startsWith('#')) continue
     const url = raw.startsWith('http') || raw.startsWith('data:') ? raw : normalizeUrl(raw, baseHref)
     parts.push(block.slice(last, m.index), { url, token: m[0] })
     last = m.index + m[0].length
@@ -818,7 +818,7 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
   const skipFace = (family, ranges, src, base) => {
     if (families?.has(family.toLowerCase()) || (subsets?.size && subsets.has(subsetFromRanges(ranges)))) return true
     if (domains?.length) for (const m of src.matchAll(URL_RE)) {
-      if (excludedFontURL((m[1] ?? m[2] ?? m[3]).trim(), domains, base)) return true
+      if (excludedFontURL(cssUrl(m[1]), domains, base)) return true
     }
     return false
   }
@@ -828,8 +828,8 @@ function faceMatchesRequired(fam, styleSpec, weightSpec, stretchSpec) {
 
   for (const styleTag of doc.querySelectorAll('style')) {
     const cssText = styleTag.textContent || ''
-    for (const m of cssText.matchAll(IMPORT_ANY_RE)) {
-      const u = importedUrl(m)
+    for (const m of cssText.matchAll(IMPORT_RE)) {
+      const u = cssUrl(m[1] ?? m[2])
       if (!u || isIconFontStylesheet(u, iconMatchers) || excludedFontURL(u, domains, doc.baseURI)) continue
       const hasLink = !!doc.querySelector(`link[rel="stylesheet"][href="${CSS.escape(u)}"]`)
       if (!hasLink) importUrls.push(u)

@@ -19,6 +19,19 @@ export function extractURL(value) {
   return url
 }
 
+/** Decodes CSS string escapes: `\A` (a newline), `\2014` with its optional trailing space,
+ *  `\"`, `\\`, and a backslash-newline continuation (which produces nothing). Undecoded, a
+ *  `content: "\201C"` paints the literal text `\201C`. */
+export function unescapeCssString(str) {
+  return str.replace(/\\(?:([0-9a-fA-F]{1,6})[ \t\n]?|([\s\S]))/g, (_, hex, ch) => {
+    if (hex) {
+      const cp = parseInt(hex, 16)
+      return (cp === 0 || cp > 0x10FFFF) ? '\uFFFD' : String.fromCodePoint(cp)
+    }
+    return ch === '\n' ? '' : ch
+  })
+}
+
 /** excludeFonts.domains matches the host alone, for both stylesheet and file requests (#626). */
 export function excludedFontURL(url, domains, base) {
   if (!domains?.length || url.startsWith('data:')) return false

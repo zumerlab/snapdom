@@ -40,6 +40,61 @@ beforeEach(() => {
   document.querySelectorAll('style,link[rel="stylesheet"]').forEach((n) => n.remove())
 })
 
+describe('font URLs in fetched CSS (#630)', () => {
+  const sheet = at('/styles/main.css')
+  let doc
+
+  beforeEach(() => {
+    // A detached link leaves the raw CSS for SnapDOM to read, without CSSOM normalization.
+    doc = document.implementation.createHTMLDocument()
+    doc.head.innerHTML = `<link rel="stylesheet" href="${sheet}">`
+    sheets = {}
+  })
+
+  it.each([
+    ['URL("https://cdn.example/a.woff2")', '/a.woff2'],
+    ['url( "https://cdn.example/b.woff2" )', '/b.woff2'],
+    ['url("a\\\nb.woff2")', '/styles/ab.woff2'],
+    [String.raw`url("a\"b.woff2")`, '/styles/a"b.woff2'],
+    [String.raw`url('a\'b.woff2')`, "/styles/a'b.woff2"],
+    [String.raw`url( a\(b\).woff2 )`, '/styles/a(b).woff2'],
+  ])('embeds %s', async (src, path) => {
+    sheets[sheet] = `@font-face{font-family:Archivo;src:${src}}`
+    expect(await embedCustomFonts({ ...wanted(), doc })).toContain(B64)
+    expect(fetched()).toEqual([path])
+  })
+
+  it('resolves a nested import against its sheet and honors excluded hosts', async () => {
+    const child = at('/styles/nested/faces.css')
+    sheets[sheet] = `@IMPORT URL( "./nested/faces.css" ) screen;
+      @import URL( "https://skip.example/other.css" );
+      @font-face{font-family:Archivo;src:URL( "https://skip.example/a.woff2" )}`
+    sheets[child] = face(FILE)
+    const css = await embedCustomFonts({ ...wanted(), doc, exclude: { domains: ['skip.example'] } })
+    expect(css).toContain(B64)
+    expect(css).not.toContain('skip.example')
+    expect(snapFetch.mock.calls.map(([url]) => url)).toEqual([sheet, child, at('/styles/nested/' + FILE)])
+  })
+
+  it('does not consume a later rule to finish an incomplete import or URL', async () => {
+    sheets[sheet] = `@import url("unfinished.css")
+      /* url(   url(incomplete url(unclosed */
+      @font-face{font-family:Archivo;src:url(${FILE})}`
+    expect(await embedCustomFonts({ ...wanted(), doc })).toContain(B64)
+    expect(snapFetch.mock.calls.map(([url]) => url)).toEqual([sheet, at('/styles/' + FILE)])
+  })
+
+  it('skips long unfinished URLs and imports without fetching them', async () => {
+    const imports = '@import url("missing.css") '.repeat(2000)
+    doc.head.appendChild(doc.createElement('style')).textContent = imports
+    sheets[sheet] = face(FILE) + 'url(a'.repeat(4000) + imports + 'url(' + ' '.repeat(2000)
+    const start = performance.now()
+    expect(await embedCustomFonts({ ...wanted(), doc })).toContain(B64)
+    expect(performance.now() - start).toBeLessThan(1000)
+    expect(snapFetch.mock.calls.map(([url]) => url)).toEqual([sheet, at('/styles/' + FILE)])
+  })
+})
+
 describe.each([
   ['no bracket', 'docs'],
   ['(', 'a(b'],
