@@ -1,5 +1,18 @@
 # Plugin changes
 
+## 6.1.1
+
+> 23 December 2026
+
+**Fixes**
+
+- **plugins:** close the privacy gaps in redaction and the semantic exports [`79d3cc8`](https://github.com/zumerlab/snapdom/commit/79d3cc86e7269c9987898e970f0ed9e03a7b3f2d)
+- **plugins:** see through shadow roots and keep the room of a redacted box [`6e9a296`](https://github.com/zumerlab/snapdom/commit/6e9a296c481cc1f9b8fb2befd4304b86b8224ade)
+
+**Docs**
+
+- correct the option notes and bring the site back in step with its generator [`6d57d81`](https://github.com/zumerlab/snapdom/commit/6d57d8124dd5ea7fb8dd03aedbc0ed7786b067f1)
+
 ## 6.1.0
 
 > 19 December 2026
