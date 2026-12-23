@@ -532,12 +532,13 @@ function markOn(accent) {
  * `<meta name="color-scheme">` when it has none, with the user's preference choosing between
  * `light dark`.
  * @param {CSSStyleDeclaration | undefined} cs computed style of the control
+ * @param {Document} [doc]
  * @returns {boolean}
  */
-function usesDarkScheme(cs) {
+export function usesDarkScheme(cs, doc = document) {
   try {
     let scheme = (cs && cs.colorScheme) || ''
-    if (!scheme || scheme === 'normal') scheme = document.querySelector('meta[name="color-scheme"]')?.content || ''
+    if (!scheme || scheme === 'normal') scheme = doc.querySelector('meta[name="color-scheme"]')?.content || ''
     if (!/\bdark\b/.test(scheme)) return false
     return !/\blight\b/.test(scheme) || matchMedia('(prefers-color-scheme: dark)').matches
   } catch { return false } // detached or cross-realm

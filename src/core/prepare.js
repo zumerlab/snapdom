@@ -18,9 +18,9 @@ import { inlinePseudoElements } from '../modules/pseudo.js'
 import { listItemOrdinals } from '../modules/counter.js'
 import { paintClippedText } from '../modules/bgClipText.js'
 import { universeFor } from '../modules/authorStyles.js'
-import { flushStyleInvalidations, invalidateHoverChanges } from './changes.js'
-import { inlineExternalDefsAndSymbols } from '../modules/svgDefs.js'
-import { resolveBlobUrlsInTree, resolveMediaQueries, freezeInflatedFontSizes } from '../utils/clone.helpers.js'
+import { flushStyleInvalidations, invalidateHoverChanges, observeShadowRoot } from './changes.js'
+import { inlineExternalDefsAndSymbols, separateShadowIds } from '../modules/svgDefs.js'
+import { resolveBlobUrlsInTree, resolveMediaQueries, freezeInflatedFontSizes, usesDarkScheme } from '../utils/clone.helpers.js'
 import { forceContentVisibility, FORCED_VISIBILITY } from '../utils/prepare.helpers.js'
 import { prepareSelectionContext } from '../modules/selection.js'
 import { resolveClipRect, freezeViewportPositioned, freezeRootPercentSizes } from '../utils/capture.helpers.js'
@@ -33,6 +33,9 @@ const visibilityWarmups = new Set()
 
 /** Replaced elements are atomic inlines even at `display: inline`. */
 const REPLACED_INLINE = /^(?:IMG|VIDEO|CANVAS|IFRAME|EMBED|OBJECT|SVG|svg|INPUT|SELECT|TEXTAREA|BUTTON)$/
+
+/** The inherited properties a `style` attribute can set, as its longhands list them. */
+const INHERITED_RE = /^(?:font-|text-(?!decoration|overflow|box)|-webkit-(?:text|font)-|white-space|word-|letter-|line-|hyphen|overflow-wrap|color|direction|list-style|border-(?:collapse|spacing)|caption-|empty-|quotes|tab-size|visibility|writing-mode|image-rendering|paint-order)/
 
 /** #315/#512: paints ::placeholder from --sd-ph/--sd-ph-o, which deepClone sets on the input
  *  clone. Emitted only when a placeholder was cloned: its -webkit-text-fill-color, mounted in a
@@ -56,6 +59,10 @@ export async function prepareClone(element, options = {}, session = createCaptur
   flushStyleInvalidations()
   // :hover leaves no record and no event: asked here, once per capture.
   invalidateHoverChanges(element.ownerDocument || document)
+  // A slotted element takes styles from the shadow trees it is distributed through (::slotted,
+  // inheritance through the slot), which the clone walk never enters.
+  // Pinned by __tests__/core.changes.interaction.test.js.
+  for (let p = element; p; p = p.assignedSlot || p.parentElement || shadowHost(p)) if (p.shadowRoot && p !== element) observeShadowRoot(p.shadowRoot)
   const sessionCache = createClonePass(session, options, session.nodeMap)
 
   let clipWindow = null
@@ -251,6 +258,7 @@ export async function prepareClone(element, options = {}, session = createCaptur
   // the user's DOM and shifted :first-child/nth-child matches. Refs resolve from the live page.
   if (sessionCache.slicer?.due()) await sessionCache.slicer.pause()
   try {
+    if (sessionCache.shadowScopes) separateShadowIds(element, clone, sessionCache.nodeMap, sessionCache.styleMap)
     inlineExternalDefsAndSymbols(clone, undefined, element)
   } catch (e) {
     sessionWarn(session, 'svg-defs-failed', 'external <use> references failed to inline', e)
@@ -424,6 +432,20 @@ export async function prepareClone(element, options = {}, session = createCaptur
       const lang = element.closest?.('[lang]')?.getAttribute('lang') ?? element.ownerDocument?.documentElement?.getAttribute('lang')
       if (lang) clone.setAttribute('lang', lang)
     }
+    // And the `style` attributes above it: what the root inherits from one can be in no rule, so
+    // no snapshot asks for it (`document.documentElement.style.colorScheme = 'dark'`, as theme
+    // switchers write it, came out as white text on a white field).
+    // Pinned by __tests__/core.prepare.inheritedInline.test.js.
+    const key = sessionCache.styleMap.get(clone) || ''
+    for (let p = element.parentElement || shadowHost(element); p; p = p.parentElement || shadowHost(p)) {
+      for (const prop of p.style || []) {
+        if (INHERITED_RE.test(prop) && !key.includes(`${prop}:`) && !clone.style.getPropertyValue(prop)) {
+          clone.style.setProperty(prop, computed.getPropertyValue(prop))
+        }
+      }
+    }
+    // `<meta name="color-scheme">` is in no computed style.
+    if (computed.colorScheme === 'normal' && usesDarkScheme(computed, element.ownerDocument)) clone.style.colorScheme = 'dark'
     // And its list: a captured <li>, or one a captured wrapper holds, is an item of no list in
     // the clone, so its marker restarted at 1 instead of the number the page shows (#610, #615).
     // Set the list-item counter to it; counter-set applies after the item's own increment.

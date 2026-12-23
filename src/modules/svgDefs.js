@@ -5,10 +5,64 @@
  * in one hidden <svg>, are referenced by id from anywhere in the document. Serialized on
  * their own, those references dangle and the effect is lost (#70, #178, #262). prepareClone
  * runs this on the clone so every referenced def travels with it.
+ *
+ * An id belongs to its shadow root in the page and to the whole document in the clone, so the
+ * ones that repeat across roots are renamed first (separateShadowIds).
  * @module svgDefs
  */
 
 import { isSVGEl } from '../utils/helpers.js'
+
+/**
+ * Renames the SVG ids that more than one tree of the clone uses, with every reference to them:
+ * two web components whose icons both hold a gradient `a` painted both with the first one's.
+ * The captured element's own tree keeps its names, because the differential path clones parts
+ * of it again without this pass.
+ * Pinned by __tests__/module.svgDefs.shadowIds.test.js.
+ * @param {Element} element - the live capture root
+ * @param {Element} clone
+ * @param {Map<Node, Node>} nodeMap - clone to source
+ * @param {Map<Element, string>} styleMap - clone to style key, whose url(#id) follow the rename
+ */
+export function separateShadowIds(element, clone, nodeMap, styleMap) {
+  const home = element.getRootNode()
+  /** @type {Map<string, Map<Node, Element[]>>} */
+  const users = new Map()
+  for (const el of clone.querySelectorAll('svg[id],svg [id]')) {
+    const scope = nodeMap.get(el)?.getRootNode()
+    if (!scope) continue
+    let scopes = users.get(el.id)
+    if (!scopes) users.set(el.id, scopes = new Map())
+    if (scopes.has(scope)) scopes.get(scope).push(el)
+    else scopes.set(scope, [el])
+  }
+  /** @type {Map<Node, Map<string, string>>} */
+  const renames = new Map()
+  let seq = 0
+  for (const [id, scopes] of users) {
+    if (scopes.size < 2) continue
+    for (const [scope, els] of scopes) {
+      if (scope === home) continue
+      const name = `${id}-sd${++seq}`
+      for (const el of els) el.id = name
+      if (!renames.has(scope)) renames.set(scope, new Map())
+      renames.get(scope).set(id, name)
+    }
+  }
+  if (!renames.size) return
+  for (const [el, src] of nodeMap) {
+    const names = src.nodeType === 1 && renames.get(src.getRootNode())
+    if (!names) continue
+    const follow = (value) => value.replace(/(url\(\s*["']?#)([^)"']+)/g, (ref, open, id) => names.has(id) ? open + names.get(id) : ref)
+    for (const attr of el.attributes) {
+      const name = attr.localName === 'href' && attr.value[0] === '#' && names.get(attr.value.slice(1))
+      if (name) attr.value = `#${name}`
+      else if (attr.value.includes('url(')) attr.value = follow(attr.value)
+    }
+    const key = styleMap.get(el)
+    if (key?.includes('url(')) styleMap.set(el, follow(key))
+  }
+}
 
 /**
  * Copy every external def or symbol the clone references into a hidden <svg> at its top:

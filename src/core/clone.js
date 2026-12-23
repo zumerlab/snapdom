@@ -1194,6 +1194,10 @@ export async function deepClone(node, sessionCache, options) {
         // The property alone is lost in XML, so mirror both directions before serialization.
         else clone.removeAttribute('checked')
         if (node.indeterminate) clone.indeterminate = node.indeterminate
+        // A radio group ends at its shadow root. In the SVG, two components with the same name
+        // were one group and only the last kept its mark.
+        // Pinned by __tests__/module.svgDefs.shadowIds.test.js.
+        if (type === 'radio' && node.getRootNode().nodeType === 11) clone.removeAttribute('name')
       }
     }
   }
