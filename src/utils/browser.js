@@ -138,9 +138,11 @@ export function isIOS() {
 let safariUA, safari, firefoxUA, firefox
 
 /**
- * True for Safari and every WebKit shell on iOS (in-app webviews, WeChat, Baidu, #295),
- * Chrome and Firefox on iOS included on purpose. Kept per UA string, not latched (tests swap
- * it): asked per node, it cost the 1,506-node table 0.67 ms of a 43 ms capture.
+ * True where WebKit renders: Safari, every browser and in-app webview on iOS (#295), Chrome and
+ * Firefox there included on purpose, and the WebKit shells of macOS, which send no Safari token.
+ * An app's own token (WeChat, Baidu) names no engine: on Android and Windows those are Chromium.
+ * Kept per UA string, not latched (tests swap it): asked per node, it cost the 1,506-node table
+ * 0.67 ms of a 43 ms capture.
  * Pinned by __tests__/utils.browser.more.test.js.
  * @returns {boolean}
  */
@@ -149,42 +151,8 @@ export function isSafari() {
   const ua = navigator.userAgent || ''
   if (ua === safariUA) return safari
   safariUA = ua
-  const uaLower = ua.toLowerCase()
-
-  // Safari desktop/mobile UA, excluding Chrome iOS, Firefox iOS and Android browsers
-  const isSafariUA =
-    uaLower.includes('safari') &&
-    !uaLower.includes('chrome') &&
-    !uaLower.includes('crios') &&   // Chrome on iOS
-    !uaLower.includes('fxios') &&   // Firefox on iOS
-    !uaLower.includes('android')
-
-  // Generic WebKit-based engines (UIWebView / WKWebView)
-  const isWebKit = /applewebkit/i.test(ua)
-  const isMobile = /mobile/i.test(ua)
-  const missingSafariToken = !/safari/i.test(ua)
-
-  // iOS UIWebView or WKWebView inside apps (in-app browsers)
-  const isUIWebView = isWebKit && isMobile && missingSafariToken
-
-  // WeChat / WeCom embedded browsers on iOS
-  const isWeChatUA =
-    /(micromessenger|wxwork|wecom|windowswechat|macwechat)/i.test(ua)
-
-  // Baidu app browsers on iOS (BaiduBoxApp, BaiduBrowser, etc.)
-  const isBaiduUA =
-    /(baiduboxapp|baidubrowser|baidusearch|baiduboxlite)/i.test(uaLower)
-
-  // On iOS, all browsers use WebKit as the rendering engine (WKWebView)
-  // If the device is iOS and uses WebKit, treat it as Safari-equivalent
-  const isIOSWebKit =
-    /ipad|iphone|ipod/.test(uaLower) && isWebKit
-
-  // WebKit shells on macOS (WKWebView in Tauri and native apps) send no Safari token
-  const isDesktopWebKitShell =
-    isWebKit && !/(chrome|chromium|crios|edg|android)/i.test(ua)
-
-  return (safari = isSafariUA || isUIWebView || isWeChatUA || isBaiduUA || isIOSWebKit || isDesktopWebKitShell)
+  // Chrome's user agent carries the WebKit token too.
+  return (safari = /applewebkit/i.test(ua) && (/iphone|ipad|ipod/i.test(ua) || !/chrome|chromium|android/i.test(ua)))
 }
 
 /**

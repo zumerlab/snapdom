@@ -88,6 +88,20 @@ describe('isSafari', () => {
     expect(isSafari()).toBe(true)
   })
 
+  it.each([
+    ['WeChat on Android', 'Mozilla/5.0 (Linux; Android 14; V2309A) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36 XWEB/1260 MicroMessenger/8.0.50'],
+    ['WeCom on Windows', 'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36 wxwork/4.1 MicroMessenger/7.0.1 WindowsWechat'],
+    ['Baidu on Android', 'Mozilla/5.0 (Linux; Android 13; M2101) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/97.0.4692.98 Mobile Safari/537.36 baiduboxapp/13.55'],
+  ])('takes %s for the Chromium it is', (_, ua) => {
+    setUA(ua)
+    expect(isSafari()).toBe(false)
+  })
+
+  it('takes Chrome on an iPad asking for desktop pages for the WebKit it is', () => {
+    setUA('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/129.0 Version/17.0 Safari/605.1.15')
+    expect(isSafari()).toBe(true)
+  })
+
   it('treats a macOS WKWebView (no Safari token, e.g. Tauri) as Safari', () => {
     setUA('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)')
     expect(isSafari()).toBe(true)
