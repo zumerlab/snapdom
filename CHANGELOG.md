@@ -2,6 +2,46 @@
 
 All notable changes to this project will be documented in this file. 
 
+#### [v3.11.1](https://github.com/zumerlab/snapdom/compare/v3.11.0...v3.11.1)
+
+> 23 December 2026
+
+Many of these fixes come from a review of the code by Andriy Tyurnikov (@andriytyurnikov), who also reported #630. Thank you!
+
+**Fixes**
+
+- **fonts:** read a loaded stylesheet by its own address after pushState [`#630`](https://github.com/zumerlab/snapdom/pull/630)
+- **fonts:** embed a font whose address has a closing bracket in it [`#631`](https://github.com/zumerlab/snapdom/pull/631)
+- **pseudo:** paint generated content the way the page does [`fbc4851`](https://github.com/zumerlab/snapdom/commit/fbc48512d53351ae1cea27e7d9ac9ca8c65260b6)
+- **privacy:** keep masked text, passwords and handlers out of the capture [`577f6cd`](https://github.com/zumerlab/snapdom/commit/577f6cd6877ce5802eedc16cfc900a98d42495b0)
+- **clone:** copy fields, canvases and frames as they look [`d9722d0`](https://github.com/zumerlab/snapdom/commit/d9722d0e18401eb96354e05d2f484a9c74c5d694)
+- **backdrop-filter:** copy what paints under the glass [`8261b18`](https://github.com/zumerlab/snapdom/commit/8261b184aa80d1b54d4c26f5742229adb3eaf9c1)
+- **recapture:** notice changes that leave no record [`2f6f102`](https://github.com/zumerlab/snapdom/commit/2f6f102cc63c5891bce9ceb94385d098d279d290)
+- **text:** clamp, break and select text only where the page does [`ded3c15`](https://github.com/zumerlab/snapdom/commit/ded3c158744eb6e26d39eb6d200e4555b1a0587b)
+- **clone:** keep shadow roots apart and take what the page hands down [`5debbce`](https://github.com/zumerlab/snapdom/commit/5debbce88c810ff3381798a7217c43fa5808112e)
+- **exclude:** keep the place an excluded box held [`facfe8c`](https://github.com/zumerlab/snapdom/commit/facfe8c97bd585d87293b961ebc3d21ef07501ca)
+- **layout:** place positioned boxes and keep containment [`95715a9`](https://github.com/zumerlab/snapdom/commit/95715a9274a4f433095d2dc198726e6d5cba4848)
+- **fonts:** enhance URL handling in CSS for better font embedding. #630 [`30c6ca9`](https://github.com/zumerlab/snapdom/commit/30c6ca976dba1d6358e0c10798de72fca86366d0)
+- **assets:** read imported font sheets without touching the page [`4b5c495`](https://github.com/zumerlab/snapdom/commit/4b5c4954598b55cd74a32e20c9d6a2cba6b9b49f)
+- **clone:** run resolveNode before pruning hidden and clipped elements (#629) [`e312b9c`](https://github.com/zumerlab/snapdom/commit/e312b9c08a78ad7e8ac2dc1afc88fc71b0b8fd2c)
+- **plugins:** close the privacy gaps in redaction and the semantic exports [`79d3cc8`](https://github.com/zumerlab/snapdom/commit/79d3cc86e7269c9987898e970f0ed9e03a7b3f2d)
+- **browser:** take WeChat and Baidu on Android for the Chromium they are [`e769167`](https://github.com/zumerlab/snapdom/commit/e769167a51f73e749f899eef0e35f9aba55ed193)
+- **assets:** keep brackets in the address of fixed backgrounds and content images (#630) [`3e10fe3`](https://github.com/zumerlab/snapdom/commit/3e10fe38148494ba9f3c7d7500dc0a2868588c38)
+- **plugins:** see through shadow roots and keep the room of a redacted box [`6e9a296`](https://github.com/zumerlab/snapdom/commit/6e9a296c481cc1f9b8fb2befd4304b86b8224ade)
+- **pdf:** improve font embedding documentation and report details [`a133f95`](https://github.com/zumerlab/snapdom/commit/a133f95147783d90a928ae6e60312e42844463d8)
+
+**Docs**
+
+- correct the option notes and bring the site back in step with its generator [`6d57d81`](https://github.com/zumerlab/snapdom/commit/6d57d8124dd5ea7fb8dd03aedbc0ed7786b067f1)
+
+**Chores**
+
+- update contributors list [`30f6991`](https://github.com/zumerlab/snapdom/commit/30f6991fb5f501f8d41469b827869ea36ae2a0b5)
+
+**Other**
+
+- Create SECURITY.md for vulnerability reporting [`e3a812d`](https://github.com/zumerlab/snapdom/commit/e3a812d7f50a222652f10d8f7d6c22002ba9d16d)
+
 #### [v3.11.0](https://github.com/zumerlab/snapdom/compare/v3.10.2...v3.11.0)
 
 > 19 December 2026
