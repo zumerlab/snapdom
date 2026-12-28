@@ -17,6 +17,8 @@
  *  - form-control state .... capture-phase input/change listeners (`change` also per shadow
  *                            root) plus a synchronous signature for programmatic writes
  *  - :hover ................ scoped document/shadow signatures before a possible memo serve
+ *  - state in a shadow root  :focus-within, :active and :checked join that signature: focus
+ *                            moving between two controls of one root never leaves it
  *  - outside selector state  root style stamp (changes.js) after a synchronous flush:
  *                            ancestors, siblings, :has(), container dependencies
  *  - the root's own box ..... read on every call: a sibling's transition, an ancestor's
@@ -41,9 +43,9 @@
  *  - canvas pixel draws .... bypass burst (invisible to every observer)
  *  - CSSOM rule edits ...... EXCLUDED (insertRule/rule.style.*): `invalidate: true`
  *  - state written by script where nothing watches: EXCLUDED, `invalidate: true`. A control
- *                            outside the root that a sibling rule reads, a control in a shadow
- *                            root on a capture outside burst, an animation on an ancestor
- *                            moved through `currentTime`
+ *                            outside the root that a sibling rule reads, the value of a control
+ *                            in a shadow root on a capture outside burst, an animation on an
+ *                            ancestor moved through `currentTime`
  *  - impure render plugins . suspend auto memo/diff (plugins.js hasImpureRenderPlugins)
  * @module burst
  */
@@ -55,7 +57,7 @@ import {
   getStyleStamp,
   getOutsideMutationCount,
   flushStyleInvalidations,
-  invalidateHoverChanges,
+  invalidateSampledStates,
   invalidateStyleCaches,
 } from './changes.js'
 import { invalidateSnapshotsUnder, animatedProps } from '../modules/styles.js'
@@ -266,10 +268,11 @@ function trackShadowRoots(element, state) {
       o.__flush = state.markDirty
       state.observers.push(o)
       state.trackedShadowRoots.set(root, o)
-      // The record-less half of the matrix needs its own wiring here. `input` and focus
-      // compose out to the element's listeners, but `scroll` and `change` are composed:false
-      // and stop AT the shadow boundary (a scrolled pane in a web component served its
-      // pre-scroll frame forever). The root is where those events end up.
+      // The record-less half of the matrix needs its own wiring here. `input` composes out to
+      // the element's listeners, but `scroll` and `change` are composed:false and stop AT the
+      // shadow boundary (a scrolled pane in a web component served its pre-scroll frame
+      // forever). The root is where those events end up. Focus composes out only when it enters
+      // or leaves the root; a move inside it is sampled (invalidateSampledStates).
       for (const type of SHADOW_LOCAL_EVENTS) root.addEventListener(type, state.onMediaDirty, { capture: true, passive: true })
       // Newly seen root: its content was never part of the retained capture.
       if (state.retained) state.dirtyAll()
@@ -906,9 +909,9 @@ export function captureWithBurst(element, userOptions, context, runCapture, make
     if (state.dirty && state.outsideMutations !== outsideMutations) state.dirtyAll()
     state.outsideMutations = outsideMutations
     const root = element.getRootNode?.()
-    const hoverRoots = [...state.trackedShadowRoots.keys()]
-    if (root?.nodeType === 11 && !hoverRoots.includes(root)) hoverRoots.push(root)
-    invalidateHoverChanges(element.ownerDocument || document, hoverRoots)
+    const sampledRoots = [...state.trackedShadowRoots.keys()]
+    if (root?.nodeType === 11 && !sampledRoots.includes(root)) sampledRoots.push(root)
+    invalidateSampledStates(element.ownerDocument || document, sampledRoots)
     const styleStamp = getStyleStamp(element)
     if (state.styleStamp !== styleStamp) {
       state.styleStamp = styleStamp

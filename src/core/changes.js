@@ -280,6 +280,8 @@ function onShadowRecords(records) {
 export function observeShadowRoot(root) {
   if (!root || shadowObserved.has(root)) return
   shadowObserved.add(root)
+  // The capture that meets a root reads it in these states: the next one compares with them.
+  lastStates.set(root, statesIn(root))
   try {
     const o = new MutationObserver(onShadowRecords)
     o.observe(root, { subtree: true, childList: true, characterData: true, attributes: true })
@@ -433,16 +435,31 @@ export function setupInvalidationOnce(doc = document) {
   } catch { }
 }
 
-/** The `:hover` chain each document/shadow root had at its last capture. */
-const __lastHover = new WeakMap()
+/** What statesIn listed for each document/shadow root at its last capture. */
+const lastStates = new WeakMap()
+const DOCUMENT_STATES = [':hover']
+const SHADOW_STATES = [':hover', ':focus-within', ':active', ':checked']
 
-function invalidateHoverScope(scope, doc) {
+/** The elements in each sampled state. A document answers for `:hover` alone: its events report
+ *  the rest (onInteraction). A shadow root answers for all of them, because focus moving between
+ *  two of its controls and a checkbox's `change` never leave it, and scanFor does not read the
+ *  rules in its sheets. One list per state, never their union: a click focuses what the pointer
+ *  is already over, and the union stays the same. */
+function statesIn(scope) {
+  const out = []
+  for (const state of scope.nodeType === 11 ? SHADOW_STATES : DOCUMENT_STATES) out.push(state, ...scope.querySelectorAll(state))
+  return out
+}
+
+function invalidateStatesIn(scope, doc) {
   if (!scope?.querySelectorAll) return
   let now
-  try { now = Array.from(scope.querySelectorAll(':hover')) } catch { return }
-  const prev = __lastHover.get(scope) || []
-  if (prev.length === now.length && prev.every((n, i) => n === now[i])) return
-  __lastHover.set(scope, now)
+  try { now = statesIn(scope) } catch { return }
+  const prev = lastStates.get(scope)
+  if (prev?.length === now.length && prev.every((n, i) => n === now[i])) return
+  lastStates.set(scope, now)
+  // Never sampled, so never captured: there is nothing to invalidate.
+  if (!prev) return
   bumpEpoch()
   if (scope.nodeType === 11) {
     // Shadow selectors cannot escape this tree except through :host/::slotted. Stamp the
@@ -450,6 +467,8 @@ function invalidateHoverScope(scope, doc) {
     if (scope.host) stampSubtree(scope.host)
     else seq++
     for (const el of scope.querySelectorAll('*')) nodeStamp.set(el, seq)
+    // And what holds the host: the memo of a capture around it asks only its own stamp.
+    for (let p = scope.host; p; p = p.parentElement || shadowHost(p)) stampNode(p)
     return
   }
   const changed = prev.filter((n) => !now.includes(n)).concat(now.filter((n) => !prev.includes(n)))
@@ -460,19 +479,21 @@ function invalidateHoverScope(scope, doc) {
   }
 }
 
-/** Stamp what `:hover` restyled since the last capture. Hover produces no mutation record and
- * is deliberately sampled instead of wiring pointer movement. Passing roots keeps burst hits
+/** Stamp what `:hover` restyled since the last capture, and inside open shadow roots what
+ * focus, `:active` and `:checked` did. None of it leaves a mutation record, and hover is
+ * deliberately sampled instead of wiring pointer movement. Passing roots keeps burst hits
  * scoped; full captures also inspect every connected shadow root already observed by snapdom.
+ * Pinned by __tests__/core.changes.shadowStates.test.js.
  * @param {Document} doc
  * @param {ShadowRoot[]|null} [roots]
  */
-export function invalidateHoverChanges(doc, roots = null) {
+export function invalidateSampledStates(doc, roots = null) {
   if (!doc) return
-  invalidateHoverScope(doc, doc)
+  invalidateStatesIn(doc, doc)
   const scopes = roots || __shadowObservers
     .filter(({ root }) => root.host?.isConnected)
     .map(({ root }) => root)
-  for (const root of scopes) invalidateHoverScope(root, doc)
+  for (const root of scopes) invalidateStatesIn(root, doc)
 }
 
 /** Synchronously drains pending records. MutationObserver delivers in a microtask, so a

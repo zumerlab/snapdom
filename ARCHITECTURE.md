@@ -98,7 +98,7 @@ and stamp) and the related modules. The list at the top of `burst.js` is the sou
 | Font loads | shared style-environment epoch (`document.fonts` loadingdone/ready) | changes.js `getStyleEnvEpoch` |
 | Scroll (no mutation records) | capture-phase listeners across light/open-shadow trees plus synchronous offsets of known scrollers | burst.js `collectScrollNodes` / `renderStateOf` |
 | Programmatic form state | input/change events plus synchronous signatures of tracked controls (`value`, selected option, checked/indeterminate) | burst.js `renderStateOf` |
-| Hover/focus/active/top-layer/hash state | scoped hover sampling, interaction listeners, root style stamps and synchronous state signature | changes.js + burst.js `renderStateOf` |
+| Hover/focus/active/top-layer/hash state | scoped hover sampling (focus, active and checked too inside open shadow roots), interaction listeners, root style stamps and synchronous state signature | changes.js + burst.js `renderStateOf` |
 | Viewport and media preference changes | shared resize epoch plus synchronous viewport/DPR/orientation and fixed media-query signature | changes.js + burst.js `renderStateOf` |
 | Stylesheet DOM changes | document observers bump the style/environment epoch; stylesheet nodes are document-wide regardless of where they are inserted | changes.js `onDomRecords` |
 | Adopted stylesheets | sheet identity is sampled for the document and each tracked open shadow root | burst.js `renderStateOf` |

@@ -18,7 +18,7 @@ import { inlinePseudoElements } from '../modules/pseudo.js'
 import { listItemOrdinals } from '../modules/counter.js'
 import { paintClippedText } from '../modules/bgClipText.js'
 import { universeFor } from '../modules/authorStyles.js'
-import { flushStyleInvalidations, invalidateHoverChanges, observeShadowRoot } from './changes.js'
+import { flushStyleInvalidations, invalidateSampledStates, observeShadowRoot } from './changes.js'
 import { inlineExternalDefsAndSymbols, separateShadowIds } from '../modules/svgDefs.js'
 import { resolveBlobUrlsInTree, resolveMediaQueries, freezeInflatedFontSizes, usesDarkScheme } from '../utils/clone.helpers.js'
 import { forceContentVisibility, FORCED_VISIBILITY } from '../utils/prepare.helpers.js'
@@ -57,8 +57,9 @@ export async function prepareClone(element, options = {}, session = createCaptur
   // MutationObserver delivers in a microtask, so same-tick mutations would meet a stale epoch.
   // Drain them before any epoch-scoped memo (universe, pseudo gates, isInSvgTemplate) is read.
   flushStyleInvalidations()
-  // :hover leaves no record and no event: asked here, once per capture.
-  invalidateHoverChanges(element.ownerDocument || document)
+  // :hover leaves no record and no event, nor does focus inside a shadow root: asked here,
+  // once per capture.
+  invalidateSampledStates(element.ownerDocument || document)
   // A slotted element takes styles from the shadow trees it is distributed through (::slotted,
   // inheritance through the slot), which the clone walk never enters.
   // Pinned by __tests__/core.changes.interaction.test.js.
