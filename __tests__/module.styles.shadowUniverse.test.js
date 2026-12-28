@@ -6,7 +6,9 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { commands } from 'vitest/browser'
 import { universeFor } from '../src/modules/authorStyles.js'
+import { scanAuthorStyles, scanSheetProps } from '../src/modules/styleScan.js'
 import { noteCaptured } from '../src/core/changes.js'
+import { mount, unmount, paint, BLUE } from './helpers/paint.js'
 
 // These tests ask the scan without capturing: pay for it up front (scanFor's budget).
 noteCaptured(document, 1e6)
@@ -73,5 +75,49 @@ describe('universeFor on shadow-root content', () => {
     const session = {}
     expect(universeFor(bar, session)).toBe(null)
     expect(universeFor(slotted, session)).toBe(null)
+  })
+})
+
+// #633: 3.11.1 taught the document scan about these states, the shadow scan ran the same code
+// without the field it writes to, and the throw left the root's content out of the capture. One
+// rule of each kind the document scan tells apart, each naming a property of its own.
+const KINDS = [
+  ...['b:active', 'b:focus-within', '.a:focus-within .b', ':is(.a:active *)', 'b:hover', 'b:has(i)', 'b + i', 'b ~ i',
+    'li:nth-child(2 of .x)', 'b::before', 'b::after', 'b::first-letter', 'b::first-line', 'li::marker', ':host', ':host(:active)',
+    '::slotted(b:active)', 'x-b::part(p)', 'input::placeholder', 'a, b:active, i'].map((sel) => (decl) => `${sel}{${decl}}`),
+  (decl) => `@media all{b:active{${decl}}}`, (decl) => `@media print{b{${decl}}}`, (decl) => `@supports (color:red){b{${decl}}}`,
+  (decl) => `@layer l{b{${decl}}}`, (decl) => `@container (width > 1px){b{${decl}}}`, (decl) => `@scope (b){i{${decl}}}`,
+  (decl) => `@keyframes k{to{${decl}}}`, (decl) => `b{&:active{${decl}}}`, (decl) => `b{i &{${decl}}}`,
+  // Declarations with a branch of their own.
+  ...['content:counter(c)', 'counter-reset:c', 'container-type:inline-size', 'margin:auto', 'padding:1%', 'overflow:auto',
+    'border:1px solid red', 'background:none', 'transform:none', 'cx:1px', 'color:red!important',
+    'opacity:calc(sibling-index() / 3)', 'all:initial'].map((own) => (decl) => `q{${own};${decl}}`),
+]
+const CSS_OF_ALL_KINDS = KINDS.map((rule, i) => rule(`--kind-${i}:1`)).join('\n')
+
+describe('a shadow sheet with every kind of rule the document scan tells apart', () => {
+  afterEach(unmount)
+
+  it('is read whole, and lists what the document scan would', () => {
+    const style = document.createElement('style')
+    style.textContent = CSS_OF_ALL_KINDS
+    document.head.append(style)
+    mounted.push(style)
+    const props = scanSheetProps(style.sheet)
+    const universe = scanAuthorStyles(document).universe
+    expect(universe).not.toBe(null)
+    const kinds = (set) => KINDS.map((rule, i) => set.has(`--kind-${i}`) ? '' : rule('')).filter(Boolean)
+    // A rule the engine does not parse is missing from both.
+    expect(kinds(props)).toEqual(kinds(universe))
+    expect(kinds(props).length).toBeLessThan(4)
+    expect([...props].filter((p) => !universe.has(p))).toEqual([])
+  })
+
+  it.each([['b:active', 'b:active{color:red}'], ['b:focus-within', 'b:focus-within{color:red}'], ['all of them', CSS_OF_ALL_KINDS]])('%s: the content of the root paints', async (_, css) => {
+    const host = mount('<div style="width:80px;height:80px;background:rgb(0,128,0)"><x-a></x-a></div>')
+    const root = host.querySelector('x-a').attachShadow({ mode: 'open' })
+    root.innerHTML = `<style>${css}</style>
+      <svg width="40" height="40" style="display:block"><rect width="40" height="40" fill="rgb(0,0,255)"/></svg>`
+    expect((await paint(host.firstElementChild)).at(20, 20)).toEqual(BLUE)
   })
 })

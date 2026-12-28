@@ -185,10 +185,8 @@ function scanRules(rules, universe, pseudoSels, state) {
           chromeRule = true
           if (prop.endsWith('-color') && prop.charCodeAt(1) === 111 && !UNSET_COLOR.test(style.getPropertyValue(prop))) borderColorRule = true
         }
-        if (state.svgGeometry) {
-          if (addSvgGeometry(state.svgGeometry, prop)) svgGeo = true
-          else if (SVG_ANIM_RE.test(prop)) svgAnim = true
-        }
+        if (addSvgGeometry(state.svgGeometry, prop)) svgGeo = true
+        else if (SVG_ANIM_RE.test(prop)) svgAnim = true
         if (pseudoRule) {
           state.pseudoProps.add(prop)
           pseudoContent ||= PSEUDO_CONTENT_PROP_RE.test(prop)
@@ -251,7 +249,7 @@ function scanRules(rules, universe, pseudoSels, state) {
     // What an author rule paints, for the two guesses computed style cannot settle
     // (authorPaints, authorColorsBorder). A keyframe paints only while its animation runs,
     // and then the computed values are no longer the UA's: left out.
-    if (chromeRule && state.chromeSels && !state.mediaOff && rule.keyText === undefined) {
+    if (chromeRule && !state.mediaOff && rule.keyText === undefined) {
       if (!sel || state.inScope) state.chromeAll = true
       else {
         addElementParts(sel, state.chromeSels)
@@ -259,7 +257,7 @@ function scanRules(rules, universe, pseudoSels, state) {
       }
     }
     // A keyframe, a nested declaration block or an @scope rule can reach any element.
-    if (scrollRule && state.scrollSels) {
+    if (scrollRule) {
       if (!sel || state.inScope) state.scrollAll = true
       else addSelectorParts(sel, state.scrollSels)
     }
@@ -278,7 +276,7 @@ function scanRules(rules, universe, pseudoSels, state) {
       const scope = rule.constructor?.name === 'CSSScopeRule'
       // A container that changes size restyles its descendants with no record on them.
       if (containerRule) { state.inContainer++; state.leaksAcrossSubtrees = true }
-      if (scope) state.inScope = (state.inScope || 0) + 1
+      if (scope) state.inScope++
       // A rule under a media query that does not hold paints nothing now: a print reset for
       // `*` would otherwise count as painting every control.
       const off = mediaOff(rule, state)
@@ -372,16 +370,27 @@ export function addAnimationProps(animations, universe) {
 
 /**
  * Collect the properties one stylesheet can set, for the shadow-root sheets scanAuthorStyles
- * never sees. styles.js memoizes it per sheet and unions the result per capture.
+ * never sees. authorStyles.js memoizes it per sheet and unions the result per capture.
+ * Its own walk, not scanRules: that one writes gates only the document scan reads and sets up,
+ * and the first one missing here threw and left the root's content out of the capture (#633).
  * Pinned by __tests__/module.styles.shadowUniverse.test.js.
  * @param {CSSStyleSheet} sheet
  * @returns {Set<string>|null} null when the sheet is unreadable or blows the rule budget
  */
 export function scanSheetProps(sheet) {
   const props = new Set()
-  const pseudoSels = { before: [], after: [], firstLetter: [], marker: [], firstLine: [] }
-  const state = { budget: MAX_SCAN_RULES, usesHas: false, leaksAcrossSubtrees: false, shareUnsafeSels: new Set(), inContainer: 0, marginUnstable: false, paddingUnstable: false, importantProps: new Set(), pseudoProps: new Set() }
-  return scanSheet(sheet, props, pseudoSels, state) ? props : null
+  let budget = MAX_SCAN_RULES
+  const walk = (rules) => {
+    if (!rules) return false
+    for (let i = 0; i < rules.length; i++) {
+      if (--budget < 0) return false
+      const rule = rules[i], style = rule.style
+      if (style) for (let j = 0; j < style.length; j++) props.add(style[j])
+      if (!walk(rule.styleSheet ? rulesOf(rule.styleSheet) : rule.cssRules || [])) return false
+    }
+    return true
+  }
+  return walk(rulesOf(sheet)) ? props : null
 }
 
 /** Sheets with at most this many top-level rules also list each rule's own child count. */
