@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. 
 
+#### [v3.12.0](https://github.com/zumerlab/snapdom/compare/v3.11.1...v3.12.0)
+
+> 29 December 2026
+
+**Fixes**
+
+- **recapture:** notice focus, press and checked changes inside shadow roots [`2f3f43d`](https://github.com/zumerlab/snapdom/commit/2f3f43d079510051207f23d2b700dfe7683425e9)
+- **shadow:** keep the content of a root with :active or :focus-within rules [`df9b466`](https://github.com/zumerlab/snapdom/commit/df9b46648855438019ae023eae6428e0b988800f)
+
 #### [v3.11.1](https://github.com/zumerlab/snapdom/compare/v3.11.0...v3.11.1)
 
 > 23 December 2026
